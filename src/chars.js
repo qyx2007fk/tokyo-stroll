@@ -1,80 +1,152 @@
 import * as THREE from 'three';
 
-const toon = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
+// 三阶卡通渐变，给角色 P5 式的硬边阴影
+const GRAD = (() => { const t = new THREE.DataTexture(new Uint8Array([95, 95, 95, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const toon = (c, o = {}) => new THREE.MeshToonMaterial({ color: c, gradientMap: GRAD, ...o });
 function part(geo, mat, x, y, z, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
+const grp = (x, y, z, parent) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+const cap = (r, len) => new THREE.CapsuleGeometry(r, Math.max(0.01, len - r * 2), 4, 10).translate(0, -len / 2, 0);
+// 合并几何体（可带顶点色），供实例化使用
+function merge(parts) {
+  const P = [], N = [], C = [];
+  for (const [g0, col] of parts) {
+    const g = g0.index ? g0.toNonIndexed() : g0, c = new THREE.Color(col === undefined ? 0xffffff : col);
+    P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array);
+    for (let i = 0; i < g.attributes.position.count; i++) C.push(c.r, c.g, c.b);
+  }
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return o;
+}
+const DIM = { hip: 0.93, thigh: 0.45, shin: 0.43, sh: 1.43, shx: 0.215, uarm: 0.29, farm: 0.27, head: 1.64 };
+const chestGeo = () => new THREE.CylinderGeometry(0.2, 0.155, 0.5, 14).scale(1, 1, 0.64).translate(0, 0.27, 0);
+const pelvisGeo = () => new THREE.CylinderGeometry(0.158, 0.17, 0.2, 14).scale(1, 1, 0.66).translate(0, -0.04, 0);
+const footGeo = () => new THREE.BoxGeometry(0.105, 0.075, 0.27).translate(0, -DIM.shin - 0.035, 0.06);
 
-// 可复用的人形（主角与协助人）
+// 可复用的人形（主角与协助人）：带肩/肘/髋/膝关节
 export function makeHuman(o = {}) {
   const c = { skin: 0xf2c9a8, hair: 0x15151a, top: 0x1b1b22, bottom: 0x3a2a2e, shoe: 0x111111, accent: 0xe60012, ...o };
-  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const mTop = toon(c.top), mBot = toon(c.bottom), mSkin = toon(c.skin), mHair = toon(c.hair), mShoe = toon(c.shoe), mAcc = toon(c.accent);
-  const torso = part(new THREE.BoxGeometry(0.42, 0.56, 0.24), mTop, 0, 1.2, 0, body);
-  part(new THREE.BoxGeometry(0.14, 0.3, 0.02), toon(0xffffff), 0, 0.1, 0.125, torso);
-  part(new THREE.BoxGeometry(0.05, 0.22, 0.025), mAcc, 0, 0.08, 0.13, torso);
-  const head = new THREE.Group(); head.position.set(0, 1.62, 0); body.add(head);
-  part(new THREE.SphereGeometry(0.135, 14, 12), mSkin, 0, 0, 0, head);
-  part(new THREE.CylinderGeometry(0.05, 0.06, 0.1), mSkin, 0, -0.14, 0, head);
-  const hair = part(new THREE.SphereGeometry(0.15, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), mHair, 0, 0.02, -0.012, head);
-  if (c.long) part(new THREE.BoxGeometry(0.27, 0.34, 0.1), mHair, 0, -0.15, -0.1, head);
-  else for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; const s = part(new THREE.ConeGeometry(0.05, 0.13, 4), mHair, Math.cos(a) * 0.1, 0.1, Math.sin(a) * 0.1 - 0.01, head); s.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); }
-  if (c.glasses) { const gm = toon(0x111111); part(new THREE.BoxGeometry(0.1, 0.05, 0.01), gm, -0.06, 0.0, 0.13, head); part(new THREE.BoxGeometry(0.1, 0.05, 0.01), gm, 0.06, 0.0, 0.13, head); }
-  if (c.hat) part(new THREE.CylinderGeometry(0.17, 0.2, 0.09, 12), toon(c.hat), 0, 0.12, 0, head);
-  hair.castShadow = false;
-  const limb = (x, y, len, w, mat, end) => {
-    const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p);
-    part(new THREE.BoxGeometry(w, len, w * 1.1), mat, 0, -len / 2, 0, p);
-    part(end.geo, end.mat, 0, -len - end.dy, end.dz, p); return p;
-  };
-  const hand = { geo: new THREE.SphereGeometry(0.055, 8, 6), mat: mSkin, dy: 0.02, dz: 0 }, foot = { geo: new THREE.BoxGeometry(0.13, 0.08, 0.26), mat: mShoe, dy: 0, dz: 0.05 };
-  const armL = limb(-0.27, 1.45, 0.56, 0.11, mTop, hand), armR = limb(0.27, 1.45, 0.56, 0.11, mTop, hand);
-  const legL = limb(-0.11, 0.92, 0.86, 0.16, mBot, foot), legR = limb(0.11, 0.92, 0.86, 0.16, mBot, foot);
-  if (c.bag) {
-    const bag = part(new THREE.BoxGeometry(0.12, 0.3, 0.42), toon(0x5a3a22), -0.3, 0.92, -0.02, body);
-    const cat = new THREE.Group(); cat.position.set(0, 0.2, 0.08); bag.add(cat);
-    part(new THREE.SphereGeometry(0.08, 10, 8), toon(0x111114), 0, 0, 0, cat);
-    part(new THREE.ConeGeometry(0.03, 0.07, 4), toon(0x111114), 0, 0.09, -0.04, cat); part(new THREE.ConeGeometry(0.03, 0.07, 4), toon(0x111114), 0, 0.09, 0.04, cat);
-    part(new THREE.SphereGeometry(0.018, 6, 4), new THREE.MeshBasicMaterial({ color: 0x66ccff }), -0.07, 0.01, 0.03, cat); part(new THREE.SphereGeometry(0.018, 6, 4), new THREE.MeshBasicMaterial({ color: 0x66ccff }), -0.07, 0.01, -0.03, cat);
+  const g = new THREE.Group(), body = grp(0, 0, 0, g);
+  const mTop = toon(c.top), mBot = toon(c.bottom), mSkin = toon(c.skin), mHair = toon(c.hair), mShoe = toon(c.shoe), mAcc = toon(c.accent), mW = toon(0xffffff), mK = toon(0x16161a);
+  const hips = grp(0, DIM.hip, 0, body); part(pelvisGeo(), mBot, 0, 0, 0, hips);
+  part(new THREE.BoxGeometry(0.33, 0.035, 0.225), mK, 0, 0.065, 0, hips); part(new THREE.BoxGeometry(0.05, 0.04, 0.02), mAcc, 0, 0.065, 0.115, hips);
+  const torso = grp(0, DIM.hip + 0.05, 0, body); part(chestGeo(), mTop, 0, 0, 0, torso);
+  part(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 0.64), mTop, 0, 0.52, 0, torso);
+  // 衬衫 V 领、领带、翻领与纽扣
+  const shirt = part(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.075, 0.5, 0.118), new THREE.Vector3(0.075, 0.5, 0.118), new THREE.Vector3(0, 0.2, 0.108)]), mW, 0, 0, 0, torso); shirt.geometry.computeVertexNormals(); shirt.castShadow = false;
+  part(new THREE.BoxGeometry(0.035, 0.24, 0.012), mAcc, 0, 0.36, 0.122, torso);
+  for (const s of [-1, 1]) { const l = part(new THREE.BoxGeometry(0.05, 0.3, 0.014), mTop, s * 0.062, 0.37, 0.124, torso); l.rotation.z = s * 0.27; l.material = toon(new THREE.Color(c.top).multiplyScalar(0.72)); }
+  for (const y of [0.16, 0.08]) part(new THREE.SphereGeometry(0.013, 6, 4), mAcc, 0, y, 0.102, torso);
+  if (c.skirt) part(new THREE.CylinderGeometry(0.17, 0.27, 0.34, 14).scale(1, 1, 0.8), mBot, 0, -0.17, 0, hips);
+  const neck = part(new THREE.CylinderGeometry(0.048, 0.055, 0.1, 10), mSkin, 0, 0.57, 0, torso); neck.castShadow = false;
+  // 头部与五官
+  const head = grp(0, DIM.head - DIM.hip - 0.05, 0, torso);
+  part(new THREE.SphereGeometry(0.125, 20, 16).scale(0.94, 1.12, 1), mSkin, 0, 0, 0, head);
+  part(new THREE.SphereGeometry(0.07, 10, 8).scale(1.05, 0.7, 0.9), mSkin, 0, -0.085, 0.035, head).castShadow = false;
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x1a1a22 }), eyeW = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (const s of [-1, 1]) {
+    part(new THREE.SphereGeometry(0.03, 8, 6).scale(1, 1.3, 0.5), mSkin, s * 0.118, -0.01, 0, head).castShadow = false;
+    part(new THREE.SphereGeometry(0.026, 10, 8).scale(1.25, 0.8, 0.3), eyeW, s * 0.047, 0.005, 0.113, head).castShadow = false;
+    part(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 1.1, 0.3), eyeM, s * 0.047, 0.004, 0.121, head).castShadow = false;
+    const b = part(new THREE.BoxGeometry(0.05, 0.009, 0.008), mHair, s * 0.047, 0.043, 0.118, head); b.rotation.z = -s * 0.14; b.castShadow = false;
   }
-  g.userData = { body, head, armL, armR, legL, legR, phase: 0 };
+  part(new THREE.ConeGeometry(0.012, 0.035, 4), mSkin, 0, -0.022, 0.128, head).rotation.x = 1.9;
+  part(new THREE.BoxGeometry(0.036, 0.006, 0.006), toon(0xa85a55), 0, -0.068, 0.118, head).castShadow = false;
+  // 头发
+  part(new THREE.SphereGeometry(0.14, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.1, 1.06), mHair, 0, 0.012, -0.01, head).castShadow = false;
+  part(new THREE.SphereGeometry(0.136, 14, 10).scale(1, 1.05, 0.8), mHair, 0, 0.0, -0.045, head).castShadow = false;
+  const tuft = (x, y, z, rx, rz, s = 1) => { const t = part(new THREE.ConeGeometry(0.045 * s, 0.16 * s, 5), mHair, x, y, z, head); t.rotation.set(rx, 0, rz); t.castShadow = false; return t; };
+  for (let i = -2; i <= 2; i++) tuft(i * 0.05, 0.07 - Math.abs(i) * 0.008, 0.115, Math.PI - 0.5, i * 0.22, 0.95);
+  if (c.long) { part(new THREE.CapsuleGeometry(0.105, 0.3, 4, 10).scale(1.2, 1, 0.55), mHair, 0, -0.17, -0.095, head); for (const s of [-1, 1]) part(new THREE.CapsuleGeometry(0.03, 0.2, 3, 6), mHair, s * 0.125, -0.12, 0.03, head); }
+  else for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, r = 0.105; tuft(Math.cos(a) * r, 0.105, Math.sin(a) * r - 0.02, Math.sin(a) * 1.0, -Math.cos(a) * 1.0, 1.05); }
+  if (c.glasses) { const gm = toon(0x111111); for (const s of [-1, 1]) part(new THREE.TorusGeometry(0.034, 0.006, 6, 16), gm, s * 0.048, 0.004, 0.124, head).castShadow = false; part(new THREE.BoxGeometry(0.03, 0.006, 0.006), gm, 0, 0.008, 0.126, head); }
+  if (c.hat) { const hm = toon(c.hat); part(new THREE.CylinderGeometry(0.135, 0.145, 0.1, 16), hm, 0, 0.125, -0.005, head); part(new THREE.CylinderGeometry(0.2, 0.2, 0.014, 18), hm, 0, 0.08, 0.02, head); }
+  // 四肢
+  const arm = s => {
+    const sh = grp(s * DIM.shx, DIM.sh - DIM.hip - 0.05, 0, torso); part(new THREE.SphereGeometry(0.068, 10, 8), mTop, 0, 0, 0, sh); part(cap(0.056, DIM.uarm + 0.03), mTop, 0, 0.02, 0, sh);
+    const el = grp(0, -DIM.uarm, 0, sh); part(cap(0.049, DIM.farm + 0.02), mTop, 0, 0.02, 0, el);
+    part(new THREE.CylinderGeometry(0.052, 0.052, 0.03, 10), mW, 0, -DIM.farm + 0.02, 0, el); part(new THREE.SphereGeometry(0.047, 10, 8).scale(0.8, 1.25, 1), mSkin, 0, -DIM.farm - 0.04, 0, el);
+    return { s: sh, e: el };
+  };
+  const leg = s => {
+    const h = grp(s * 0.088, 0, 0, hips); part(cap(0.082, DIM.thigh + 0.05), mBot, 0, 0.03, 0, h);
+    const k = grp(0, -DIM.thigh, 0, h); part(cap(0.066, DIM.shin + 0.02), mBot, 0, 0.03, 0, k);
+    part(footGeo(), mShoe, 0, 0, 0, k); part(new THREE.BoxGeometry(0.11, 0.025, 0.285).translate(0, -DIM.shin - 0.075, 0.062), mW, 0, 0, 0, k).castShadow = false;
+    return { h, k };
+  };
+  const armL = arm(-1), armR = arm(1), legL = leg(-1), legR = leg(1);
+  if (c.bag) {
+    const bm = toon(0x5a3a22), bag = grp(-0.27, -0.02, -0.03, hips);
+    part(new THREE.BoxGeometry(0.11, 0.27, 0.4), bm, 0, 0, 0, bag); part(new THREE.BoxGeometry(0.115, 0.1, 0.41), toon(0x3d2716), 0, 0.09, 0, bag);
+    const strap = part(new THREE.BoxGeometry(0.03, 0.72, 0.03), bm, 0.19, 0.42, 0.02, bag); strap.rotation.z = 0.62;
+    const cat = grp(0, 0.2, 0.09, bag), cm = toon(0x111114);
+    part(new THREE.SphereGeometry(0.078, 12, 10), cm, 0, 0, 0, cat);
+    for (const s of [-1, 1]) { part(new THREE.ConeGeometry(0.03, 0.07, 4), cm, 0, 0.085, s * 0.042, cat); part(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0x66ccff }), -0.066, 0.012, s * 0.03, cat); }
+    part(new THREE.SphereGeometry(0.03, 8, 6), mW, -0.06, -0.03, 0, cat); part(new THREE.TorusGeometry(0.06, 0.012, 6, 14), toon(0xffd84a), 0, -0.06, 0, cat).rotation.x = Math.PI / 2;
+  }
+  g.userData = { body, hips, torso, head, armL, armR, legL, legR, phase: 0, w: 0, run: 0, air: 0, squash: 0, lean: 0 };
   return g;
 }
-export function animateHuman(g, speed, dt, t) {
-  const u = g.userData;
-  if (speed > 0.2) {
-    u.phase += dt * (speed > 4.5 ? 11 : 7.5) * Math.min(1.3, 0.55 + speed / 5);
-    const a = speed > 4.5 ? 0.95 : 0.55, s = Math.sin(u.phase);
-    u.legL.rotation.x = s * a; u.legR.rotation.x = -s * a; u.armL.rotation.x = -s * a * 0.8; u.armR.rotation.x = s * a * 0.8;
-    u.body.position.y = Math.abs(Math.cos(u.phase)) * 0.045; u.body.rotation.x = speed > 4.5 ? 0.16 : 0.04;
-  } else {
-    const k = Math.exp(-dt * 10);
-    for (const p of [u.legL, u.legR, u.armL, u.armR]) p.rotation.x *= k;
-    u.body.position.y = Math.sin(t * 1.8) * 0.008; u.body.rotation.x *= k; u.head.rotation.y = Math.sin(t * 0.5) * 0.12;
-  }
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+// 步态：返回一侧腿/臂的关节角（负的 x 旋转 = 向前摆）
+function gait(ph, w, run) {
+  const s = Math.sin(ph), c = Math.cos(ph), A = (0.5 + run * 0.5) * w, swing = Math.max(0, c);
+  return { hip: -s * A - run * 0.18 * w, knee: (0.12 + (0.95 + run * 0.85) * swing * swing + Math.max(0, -s) * 0.25 * run) * w, sh: s * A * (0.75 + run * 0.35), el: -(0.18 + run * 1.15 + Math.max(0, s) * (0.3 + run * 0.2)) * w };
+}
+export function animateHuman(g, speed, dt, t, st) {
+  const u = g.userData, y = st ? st.y : 0, vy = st ? st.vy : 0;
+  u.w = damp(u.w, Math.min(1, speed / 2.6), 9, dt); u.run = damp(u.run, Math.max(0, Math.min(1, (speed - 3.6) / 3)), 7, dt);
+  u.air = damp(u.air, y > 0.02 ? 1 : 0, y > 0.02 ? 18 : 12, dt);
+  if (st && st.landed) u.squash = Math.min(1, st.landed);
+  u.squash = damp(u.squash, 0, 9, dt); u.lean = damp(u.lean, st ? st.turn : 0, 8, dt);
+  const stride = 1.45 + u.run * 1.15; u.phase += dt * Math.max(speed, u.w > 0.05 ? 1.2 : 0) / stride * Math.PI * 2;
+  const w = u.w * (1 - u.air), run = u.run, L = gait(u.phase, w, run), R = gait(u.phase + Math.PI, w, run), a = u.air, q = u.squash, idle = 1 - u.w;
+  const up = Math.max(-1, Math.min(1, vy / 5));
+  u.legL.h.rotation.x = L.hip * (1 - a) + a * (-0.75 + up * 0.25) - q * 0.5; u.legL.k.rotation.x = L.knee * (1 - a) + a * (1.25 - up * 0.5) + q * 1.0;
+  u.legR.h.rotation.x = R.hip * (1 - a) + a * (-0.15 - up * 0.35) - q * 0.5; u.legR.k.rotation.x = R.knee * (1 - a) + a * (0.7 + up * 0.3) + q * 1.0;
+  const br = Math.sin(t * 1.7), sway = Math.sin(t * 0.55);
+  u.armL.s.rotation.x = R.sh * (1 - a) - a * 0.5 + idle * br * 0.025; u.armR.s.rotation.x = L.sh * (1 - a) + a * 0.35 + idle * br * 0.025;
+  u.armL.e.rotation.x = R.el * (1 - a) - a * 0.7 - idle * 0.1; u.armR.e.rotation.x = L.el * (1 - a) - a * 0.5 - idle * 0.1;
+  const out = 0.07 + run * 0.1 * w + a * (0.55 + up * 0.35); u.armL.s.rotation.z = -out; u.armR.s.rotation.z = out;
+  const bob = Math.abs(Math.cos(u.phase));
+  u.body.position.y = (-(1 - bob) * (0.035 + run * 0.045) - run * 0.03) * w - q * 0.2 + idle * br * 0.006;
+  u.body.rotation.x = (0.035 + run * 0.2) * w + q * 0.18 - a * 0.08; u.body.rotation.z = -u.lean * (0.05 + run * 0.1);
+  u.hips.rotation.y = Math.sin(u.phase) * 0.13 * w; u.hips.rotation.z = Math.sin(u.phase) * 0.035 * w + idle * sway * 0.03;
+  u.torso.rotation.y = -Math.sin(u.phase) * (0.1 + run * 0.12) * w; u.torso.rotation.z = -idle * sway * 0.025; u.torso.rotation.x = idle * br * 0.012;
+  u.torso.scale.setScalar(1 + idle * br * 0.006);
+  u.head.rotation.y = Math.sin(u.phase) * 0.08 * w + idle * Math.sin(t * 0.37) * 0.28 * Math.max(0, Math.sin(t * 0.11 + 1)); u.head.rotation.x = -run * 0.12 * w + idle * Math.sin(t * 0.23) * 0.04;
 }
 
 export class Player {
   constructor() {
     this.model = makeHuman({ glasses: true, bag: true });
-    this.pos = new THREE.Vector3(); this.vy = 0; this.yaw = 0; this.speed = 0; this.walked = 0;
+    this.pos = new THREE.Vector3(); this.vy = 0; this.yaw = 0; this.speed = 0; this.walked = 0; this.turn = 0; this.landed = 0; this.st = { y: 0, vy: 0, turn: 0, landed: 0 };
   }
   update(dt, input, camYaw, world) {
     let mx = input.mx, mz = input.mz; const l = Math.hypot(mx, mz);
     if (l > 1) { mx /= l; mz /= l; }
-    const max = input.run ? 7.2 : 3.4, target = Math.min(1, l) * max;
-    this.speed += (target - this.speed) * Math.min(1, dt * 10);
+    const max = input.run ? 7.2 : 3.2, target = Math.min(1, l) * max;
+    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 6.5 : 11));
+    let turn = 0;
     if (l > 0.05) {
       const s = Math.sin(camYaw), c = Math.cos(camYaw);
       const dx = mx * c + mz * s, dz = -mx * s + mz * c, want = Math.atan2(dx, dz);
-      let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 12);
+      let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const dy = d * Math.min(1, dt * 11); this.yaw += dy; turn = dy / Math.max(dt, 1e-3);
+      // 朝向与移动方向夹角大时减速，避免“滑步”
+      const f = Math.max(0.25, Math.cos(Math.min(1.4, Math.abs(d)))), fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       const ox = this.pos.x, oz = this.pos.z;
-      this.pos.x += dx / Math.hypot(dx, dz) * this.speed * dt; this.pos.z += dz / Math.hypot(dx, dz) * this.speed * dt;
+      this.pos.x += fx * this.speed * f * dt; this.pos.z += fz * this.speed * f * dt;
       world.collide(this.pos, 0.42);
       if (world.inBuilding(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; }
       this.walked += Math.hypot(this.pos.x - ox, this.pos.z - oz);
     }
-    if (input.jump && this.pos.y <= 0.001) this.vy = 5.2;
-    this.vy -= 15 * dt; this.pos.y = Math.max(0, this.pos.y + this.vy * dt); if (this.pos.y === 0) this.vy = 0;
+    this.turn = Math.max(-4, Math.min(4, turn));
+    const wasAir = this.pos.y > 0;
+    if (input.jump && this.pos.y <= 0.001) this.vy = 5.4;
+    this.vy -= 15 * dt; this.pos.y = Math.max(0, this.pos.y + this.vy * dt);
+    this.landed = 0; if (this.pos.y === 0) { if (wasAir) this.landed = Math.min(1, -this.vy / 6); this.vy = 0; }
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;
+    Object.assign(this.st, { y: this.pos.y, vy: this.vy, turn: this.turn, landed: this.landed });
   }
 }
 
@@ -108,78 +180,119 @@ class GraphWalker {
 export class Crowd {
   constructor(scene, N = 150) {
     this.N = N; this.list = []; this.scene = scene;
-    const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial({ color: 0xffffff }), N); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
-    this.torso = mk(new THREE.BoxGeometry(0.4, 0.58, 0.24).translate(0, 1.2, 0));
-    this.head = mk(new THREE.SphereGeometry(0.135, 10, 8).translate(0, 1.62, 0));
-    this.hair = mk(new THREE.SphereGeometry(0.152, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6).translate(0, 1.64, -0.012));
-    this.legs = [mk(new THREE.BoxGeometry(0.16, 0.9, 0.18).translate(0, -0.45, 0)), mk(new THREE.BoxGeometry(0.16, 0.9, 0.18).translate(0, -0.45, 0))];
-    this.arms = [mk(new THREE.BoxGeometry(0.11, 0.6, 0.12).translate(0, -0.3, 0)), mk(new THREE.BoxGeometry(0.11, 0.6, 0.12).translate(0, -0.3, 0))];
-    this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.R = new THREE.Matrix4(); this.O = new THREE.Matrix4(); this.col = new THREE.Color();
+    const mat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRAD, vertexColors: true });
+    const mk = geo => { const m = new THREE.InstancedMesh(geo, mat, N); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
+    const hy = DIM.head, K = 0x1c1c22;
+    this.top = mk(merge([[chestGeo().translate(0, DIM.hip + 0.05, 0)], [new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 0.64).translate(0, DIM.hip + 0.57, 0)]]));
+    this.pelvis = mk(merge([[pelvisGeo().translate(0, DIM.hip, 0)]]));
+    this.skirt = mk(merge([[new THREE.CylinderGeometry(0.17, 0.27, 0.36, 12).scale(1, 1, 0.8).translate(0, DIM.hip - 0.17, 0)]]));
+    this.head = mk(merge([[new THREE.SphereGeometry(0.125, 12, 10).scale(0.94, 1.12, 1).translate(0, hy, 0)], [new THREE.CylinderGeometry(0.048, 0.055, 0.12, 8).translate(0, hy - 0.15, 0)],
+      [new THREE.SphereGeometry(0.016, 6, 4).scale(1, 1.1, 0.4).translate(-0.047, hy + 0.004, 0.118), K], [new THREE.SphereGeometry(0.016, 6, 4).scale(1, 1.1, 0.4).translate(0.047, hy + 0.004, 0.118), K]]));
+    const capG = () => new THREE.SphereGeometry(0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.1, 1.06).translate(0, hy + 0.012, -0.01), backG = () => new THREE.SphereGeometry(0.136, 10, 8).scale(1, 1.05, 0.8).translate(0, hy, -0.045);
+    this.hairS = mk(merge([[capG()], [backG()], [new THREE.BoxGeometry(0.2, 0.05, 0.04).translate(0, hy + 0.075, 0.115)]]));
+    this.hairL = mk(merge([[capG()], [backG()], [new THREE.BoxGeometry(0.2, 0.05, 0.04).translate(0, hy + 0.075, 0.115)], [new THREE.CapsuleGeometry(0.105, 0.3, 3, 8).scale(1.2, 1, 0.55).translate(0, hy - 0.17, -0.095)]]));
+    this.cap = mk(merge([[new THREE.CylinderGeometry(0.135, 0.145, 0.1, 12).translate(0, hy + 0.125, -0.005)], [new THREE.BoxGeometry(0.2, 0.014, 0.16).translate(0, hy + 0.085, 0.14)]]));
+    this.bagM = mk(merge([[new THREE.BoxGeometry(0.3, 0.38, 0.14).translate(0, DIM.hip + 0.33, -0.2)]]));
+    const thigh = () => merge([[cap(0.082, DIM.thigh + 0.05).translate(0, 0.03, 0)]]), shin = () => merge([[cap(0.066, DIM.shin + 0.02).translate(0, 0.03, 0)], [footGeo(), 0x2a2a2e]]);
+    const ua = () => merge([[new THREE.SphereGeometry(0.068, 8, 6)], [cap(0.056, DIM.uarm + 0.03).translate(0, 0.02, 0)]]), fa = () => merge([[cap(0.049, DIM.farm + 0.02).translate(0, 0.02, 0)], [new THREE.SphereGeometry(0.047, 8, 6).scale(0.8, 1.25, 1).translate(0, -DIM.farm - 0.04, 0)]]);
+    this.thigh = [mk(thigh()), mk(thigh())]; this.shin = [mk(shin()), mk(shin())]; this.ua = [mk(ua()), mk(ua())]; this.fa = [mk(fa()), mk(fa())];
+    this.all = [this.top, this.pelvis, this.skirt, this.head, this.hairS, this.hairL, this.cap, this.bagM, ...this.thigh, ...this.shin, ...this.ua, ...this.fa];
+    this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.R = new THREE.Matrix4(); this.O = new THREE.Matrix4(); this.O2 = new THREE.Matrix4(); this.Z = new THREE.Matrix4().makeScale(0, 0, 0); this.col = new THREE.Color(); this.sv = new THREE.Vector3();
     for (let i = 0; i < N; i++) this.list.push(Object.assign(new GraphWalker(), { alive: false, i }));
   }
   reset(world) { this.world = world; this.first = true; for (const n of this.list) n.alive = false; }
   spawn(n, px, pz, first) {
     const g = this.world.walkGraph; if (!n.pick(g, px, pz, first ? 4 : 38, 95)) return;
-    n.alive = true; n.speed = 1.0 + Math.random() * 0.9; n.ph = Math.random() * 6; n.s = 0.9 + Math.random() * 0.16; n.side = Math.random() < 0.5 ? -1 : 1; n.r = Math.random();
+    n.alive = true; n.speed = 1.0 + Math.random() * 0.9; n.ph = Math.random() * 6; n.s = 0.9 + Math.random() * 0.16; n.side = Math.random() < 0.5 ? -1 : 1; n.r = Math.random(); n.mv = 0;
     n.t = Math.random() * n.len; n.pause = 0; n.step(g, 0); n.px = n.x; n.pz = n.z; n.yaw = Math.atan2(n.tx, n.tz);
     const pick = a => a[Math.floor(Math.random() * a.length)], set = (m, c) => { this.col.setHex(c); m.setColorAt(n.i, this.col); };
-    const top = pick(TOPS), bot = pick(BOTS); set(this.torso, top); set(this.head, pick(SKIN)); set(this.hair, pick(HAIR)); set(this.legs[0], bot); set(this.legs[1], bot); set(this.arms[0], top); set(this.arms[1], top);
-    for (const m of [this.torso, this.head, this.hair, ...this.legs, ...this.arms]) m.instanceColor.needsUpdate = true;
+    const top = pick(TOPS), bot = pick(BOTS), skin = pick(SKIN), hair = pick(HAIR), fem = Math.random() < 0.48;
+    n.long = fem && Math.random() < 0.75; n.skirt = fem && Math.random() < 0.4; n.cap = !n.long && Math.random() < 0.14; n.bag = Math.random() < 0.3; const sleeve = Math.random() < 0.6 ? top : skin;
+    set(this.top, top); set(this.pelvis, bot); set(this.skirt, bot); set(this.head, skin); set(this.hairS, hair); set(this.hairL, hair); set(this.cap, pick(TOPS)); set(this.bagM, pick(BOTS));
+    for (let k = 0; k < 2; k++) { set(this.thigh[k], n.skirt ? skin : bot); set(this.shin[k], n.skirt ? skin : bot); set(this.ua[k], top); set(this.fa[k], sleeve); }
+    for (const m of this.all) m.instanceColor.needsUpdate = true;
   }
   update(dt, pp, paused) {
-    if (!this.world) return; const g = this.world.walkGraph, M = this.M, T = this.T, R = this.R, O = this.O;
+    if (!this.world) return; const g = this.world.walkGraph, M = this.M, T = this.T, R = this.R, O = this.O, O2 = this.O2, Z = this.Z;
     let budget = 6;
     for (const n of this.list) {
-      if (!n.alive) { if (budget-- > 0) this.spawn(n, pp.x, pp.z, this.first); if (!n.alive) { M.makeScale(0, 0, 0); for (const m of [this.torso, this.head, this.hair, ...this.legs, ...this.arms]) m.setMatrixAt(n.i, M); continue; } }
+      if (!n.alive) { if (budget-- > 0) this.spawn(n, pp.x, pp.z, this.first); if (!n.alive) { for (const m of this.all) m.setMatrixAt(n.i, Z); continue; } }
       const ex = pp.x - n.px, ez = pp.z - n.pz;
       const moving = !paused && n.pause <= 0 && !(ex * ex + ez * ez < 1.3 && ex * n.tx + ez * n.tz > 0);
       if (n.pause > 0) n.pause -= dt;
-      if (moving) { n.step(g, n.speed * dt); n.ph += dt * n.speed * 5.2; }
+      n.mv = damp(n.mv, moving ? 1 : 0, 8, dt);
+      if (moving) { n.step(g, n.speed * dt); n.ph += dt * n.speed / 1.45 * Math.PI * 2; }
       const off = n.car ? (n.w / 2 + 1.3) * n.side : (n.r - 0.5) * Math.max(0.5, n.w - 1.2);
       const x = n.x - n.tz * off, z = n.z + n.tx * off; n.px = x; n.pz = z;
-      if (Math.hypot(x - pp.x, z - pp.z) > 115) { n.alive = false; continue; }
+      if (Math.hypot(x - pp.x, z - pp.z) > 115) { n.alive = false; for (const m of this.all) m.setMatrixAt(n.i, Z); continue; }
       const yaw = Math.atan2(n.tx, n.tz); let d = yaw - n.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); n.yaw += d * Math.min(1, dt * 6);
-      const sw = moving ? Math.sin(n.ph) * 0.55 : 0;
-      M.makeRotationY(n.yaw); M.scale(new THREE.Vector3(n.s, n.s, n.s)); M.setPosition(x, moving ? Math.abs(Math.cos(n.ph)) * 0.04 : 0, z);
-      this.torso.setMatrixAt(n.i, M); this.head.setMatrixAt(n.i, M); this.hair.setMatrixAt(n.i, M);
-      const limb = (mesh, px, py, a) => { T.makeTranslation(px, py, 0); R.makeRotationX(a); O.multiplyMatrices(M, T).multiply(R); mesh.setMatrixAt(n.i, O); };
-      limb(this.legs[0], -0.11, 0.92, sw); limb(this.legs[1], 0.11, 0.92, -sw); limb(this.arms[0], -0.26, 1.46, -sw * 0.8); limb(this.arms[1], 0.26, 1.46, sw * 0.8);
+      const w = n.mv, L = gait(n.ph, w, 0), Rg = gait(n.ph + Math.PI, w, 0);
+      M.makeRotationY(n.yaw); M.scale(this.sv.set(n.s, n.s, n.s)); M.setPosition(x, -(1 - Math.abs(Math.cos(n.ph))) * 0.035 * w * n.s, z);
+      this.top.setMatrixAt(n.i, M); this.pelvis.setMatrixAt(n.i, M); this.head.setMatrixAt(n.i, M); this.skirt.setMatrixAt(n.i, n.skirt ? M : Z);
+      this.hairS.setMatrixAt(n.i, n.long ? Z : M); this.hairL.setMatrixAt(n.i, n.long ? M : Z); this.cap.setMatrixAt(n.i, n.cap ? M : Z); this.bagM.setMatrixAt(n.i, n.bag ? M : Z);
+      const limb = (m1, m2, px, py, len, a, b, rz) => {
+        T.makeTranslation(px, py, 0); R.makeRotationX(a); O.multiplyMatrices(M, T).multiply(R); if (rz) { R.makeRotationZ(rz); O.multiply(R); } m1.setMatrixAt(n.i, O);
+        T.makeTranslation(0, -len, 0); R.makeRotationX(b); O2.multiplyMatrices(O, T).multiply(R); m2.setMatrixAt(n.i, O2);
+      };
+      limb(this.thigh[0], this.shin[0], -0.088, DIM.hip, DIM.thigh, L.hip, L.knee); limb(this.thigh[1], this.shin[1], 0.088, DIM.hip, DIM.thigh, Rg.hip, Rg.knee);
+      limb(this.ua[0], this.fa[0], -DIM.shx, DIM.sh, DIM.uarm, Rg.sh, Rg.el - 0.1, -0.07); limb(this.ua[1], this.fa[1], DIM.shx, DIM.sh, DIM.uarm, L.sh, L.el - 0.1, 0.07);
     }
     this.first = false;
-    for (const m of [this.torso, this.head, this.hair, ...this.legs, ...this.arms]) { m.count = this.N; m.instanceMatrix.needsUpdate = true; }
+    for (const m of this.all) { m.count = this.N; m.instanceMatrix.needsUpdate = true; }
   }
   nearest(pp, r) { let b = null, bd = r; for (const n of this.list) if (n.alive && n.px !== undefined) { const d = Math.hypot(n.px - pp.x, n.pz - pp.z); if (d < bd) { bd = d; b = n; } } return b; }
 }
 
-const CARC = [0xffffff, 0x111111, 0xc0c0c0, 0x2b2b2b, 0xb71c1c, 0x1e3a8a, 0xf9a825, 0x2e7d32, 0xeeeeee];
+const CARC = [0xffffff, 0x18181b, 0xc0c4c8, 0x34363b, 0xb71c1c, 0x1e3a8a, 0xf9a825, 0x2e7d32, 0xe8e6e0, 0x7a8791, 0x5b2333];
+const CARS = [[1, 1, 1], [0.94, 1.24, 0.8], [1.04, 1.1, 1.08], [1, 0.96, 1.02]];
+function carGeos() {
+  const prof = pts => { const s = new THREE.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); return s; };
+  const ex = (pts, w, bevel) => new THREE.ExtrudeGeometry(prof(pts), { depth: w - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 2, steps: 1 }).translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
+  const body = ex([[-2.1, 0.3], [2.05, 0.3], [2.15, 0.5], [2.1, 0.74], [1.2, 0.88], [-1.95, 0.9], [-2.14, 0.76], [-2.16, 0.45]], 1.72, 0.07);
+  const roof = ex([[-1.45, 1.36], [0.35, 1.36], [0.3, 1.42], [-1.4, 1.42]], 1.4, 0.03);
+  const glass = ex([[-1.85, 0.88], [1.15, 0.86], [0.42, 1.38], [-1.5, 1.38]], 1.5, 0.04);
+  const wh = (x, z) => new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14).rotateZ(Math.PI / 2).translate(x, 0.33, z), hub = (x, z) => new THREE.CylinderGeometry(0.17, 0.17, 0.26, 10).rotateZ(Math.PI / 2).translate(x, 0.33, z);
+  const W = [], lamp = (x, z, w = 0.42) => new THREE.BoxGeometry(w, 0.13, 0.06).translate(x, 0.68, z);
+  for (const x of [-0.8, 0.8]) for (const z of [-1.35, 1.38]) { W.push([wh(x, z), 0x141416], [hub(x, z), 0xb9bcc2]); }
+  W.push([new THREE.BoxGeometry(1.76, 0.16, 0.1).translate(0, 0.36, 2.13), 0x2a2c30], [new THREE.BoxGeometry(1.76, 0.16, 0.1).translate(0, 0.36, -2.14), 0x2a2c30], [new THREE.BoxGeometry(0.5, 0.11, 0.03).translate(0, 0.48, 2.17), 0xf2f2ee]);
+  return { body: merge([[body], [roof]]), glass: merge([[glass]]), wheels: merge(W), head: merge([[lamp(-0.6, 2.13)], [lamp(0.6, 2.13)]]), tail: merge([[lamp(-0.62, -2.16, 0.36)], [lamp(0.62, -2.16, 0.36)]]),
+    beam: merge([[new THREE.PlaneGeometry(2.6, 9).rotateX(-Math.PI / 2).translate(0, 0.06, 6.8)]]) };
+}
 export class Traffic {
   constructor(scene, N = 34) {
-    this.N = N; this.list = [];
-    const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, N); m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
-    this.body = mk(new THREE.BoxGeometry(1.75, 0.75, 4.3).translate(0, 0.62, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    this.cab = mk(new THREE.BoxGeometry(1.6, 0.62, 2.3).translate(0, 1.28, -0.2), new THREE.MeshLambertMaterial({ color: 0x26313b }));
-    this.light = mk(new THREE.BoxGeometry(1.5, 0.16, 0.06).translate(0, 0.72, 2.16), new THREE.MeshBasicMaterial({ color: 0xfff3c0 }));
-    this.M = new THREE.Matrix4(); this.col = new THREE.Color();
+    this.N = N; this.list = []; const G = carGeos(), L = o => new THREE.MeshLambertMaterial(o);
+    const mk = (geo, mat, cast = true) => { const m = new THREE.InstancedMesh(geo, mat, N); m.frustumCulled = false; m.castShadow = cast; scene.add(m); return m; };
+    this.body = mk(G.body, L({ color: 0xffffff })); this.glass = mk(G.glass, L({ color: 0x1d2630, emissive: 0x35506a, emissiveIntensity: 0.25 })); this.wheels = mk(G.wheels, L({ vertexColors: true }));
+    this.headM = new THREE.MeshBasicMaterial({ color: 0xfff6d8 }); this.head = mk(G.head, this.headM, false); this.tail = mk(G.tail, new THREE.MeshBasicMaterial({ color: 0xff2a1a }), false);
+    const c = document.createElement('canvas'); c.width = 32; c.height = 128; const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, 'rgba(255,240,200,0)'); gr.addColorStop(1, 'rgba(255,240,200,1)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 128);
+    const rg = x.createLinearGradient(0, 0, 32, 0); rg.addColorStop(0, '#000'); rg.addColorStop(0.5, 'rgba(0,0,0,0)'); rg.addColorStop(1, '#000'); x.globalCompositeOperation = 'destination-out'; x.fillStyle = rg; x.fillRect(0, 0, 32, 128);
+    const bg = G.beam, bp = bg.attributes.position, uv = []; for (let i = 0; i < bp.count; i++) uv.push((bp.getX(i) + 1.3) / 2.6, 1 - (bp.getZ(i) - 2.3) / 9); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    this.beamM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.beam = mk(bg, this.beamM, false); this.beam.renderOrder = 2;
+    this.all = [this.body, this.glass, this.wheels, this.head, this.tail, this.beam];
+    this.M = new THREE.Matrix4(); this.Z = new THREE.Matrix4().makeScale(0, 0, 0); this.col = new THREE.Color(); this.sv = new THREE.Vector3();
     for (let i = 0; i < N; i++) this.list.push(Object.assign(new GraphWalker(), { alive: false, i }));
   }
+  setNight(k) { this.beamM.opacity = k * 0.55; this.beam.visible = k > 0.02; this.headM.color.setHex(k > 0.3 ? 0xfff6d8 : 0xd8d8d0); }
   reset(world) { this.world = world; this.first = true; for (const n of this.list) n.alive = false; }
   update(dt, pp, paused) {
     if (!this.world) return; const g = this.world.carGraph, M = this.M; let budget = 3;
     for (const n of this.list) {
       if (!n.alive && g.length && budget-- > 0 && n.pick(g, pp.x, pp.z, this.first ? 20 : 90, 230)) {
-        n.alive = true; n.speed = 6.5 + Math.random() * 3; n.t = Math.random() * n.len; n.yaw = Math.atan2(n.tx, n.tz); n.dead = 0;
+        n.alive = true; n.speed = 6.5 + Math.random() * 3; n.v = n.speed; n.t = Math.random() * n.len; n.yaw = Math.atan2(n.tx, n.tz); n.dead = 0; n.sc = CARS[Math.floor(Math.random() * CARS.length)];
         this.col.setHex(CARC[Math.floor(Math.random() * CARC.length)]); this.body.setColorAt(n.i, this.col); this.body.instanceColor.needsUpdate = true;
       }
-      if (!n.alive) { M.makeScale(0, 0, 0); this.body.setMatrixAt(n.i, M); this.cab.setMatrixAt(n.i, M); this.light.setMatrixAt(n.i, M); continue; }
-      const blocked = Math.hypot(n.x - pp.x, n.z - pp.z) < 7 && ((pp.x - n.x) * n.tx + (pp.z - n.z) * n.tz) > 0;
-      if (!paused && !blocked) { const pa = n.a; n.step(g, n.speed * dt); if (g[n.a].nb.length === 1 && pa !== n.a) n.dead++; }
+      if (!n.alive) { for (const m of this.all) m.setMatrixAt(n.i, this.Z); continue; }
+      const blocked = Math.hypot(n.x - pp.x, n.z - pp.z) < 8 && ((pp.x - n.x) * n.tx + (pp.z - n.z) * n.tz) > 0;
+      n.v = damp(n.v, paused || blocked ? 0 : n.speed, blocked ? 5 : 1.5, dt);
+      if (n.v > 0.05) { const pa = n.a; n.step(g, n.v * dt); if (g[n.a].nb.length === 1 && pa !== n.a) n.dead++; }
       // 日本靠左行驶
       const off = Math.min(2.6, n.w / 4), x = n.x + n.tz * off, z = n.z - n.tx * off;
-      if (Math.hypot(x - pp.x, z - pp.z) > 260 || n.dead > 1) { n.alive = false; continue; }
+      if (Math.hypot(x - pp.x, z - pp.z) > 260 || n.dead > 1) { n.alive = false; for (const m of this.all) m.setMatrixAt(n.i, this.Z); continue; }
       const yaw = Math.atan2(n.tx, n.tz); let d = yaw - n.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); n.yaw += d * Math.min(1, dt * 5);
-      M.makeRotationY(n.yaw); M.setPosition(x, 0, z); this.body.setMatrixAt(n.i, M); this.cab.setMatrixAt(n.i, M); this.light.setMatrixAt(n.i, M);
+      M.makeRotationY(n.yaw); M.scale(this.sv.set(...n.sc)); M.setPosition(x, 0, z); for (const m of this.all) m.setMatrixAt(n.i, M);
     }
     this.first = false;
-    this.body.instanceMatrix.needsUpdate = this.cab.instanceMatrix.needsUpdate = this.light.instanceMatrix.needsUpdate = true;
+    for (const m of this.all) m.instanceMatrix.needsUpdate = true;
   }
 }
