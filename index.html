@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>TOKYO STROLL 东京漫步</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="hide">
+  <div id="date"><span id="d-md"></span><span id="d-wd"></span><div id="d-per"></div></div>
+  <div id="loc"><b id="loc-d"></b><span id="loc-s"></span></div>
+  <div id="money"></div>
+  <canvas id="mini" width="200" height="200"></canvas>
+  <div id="prompt" class="hide"></div>
+  <div id="bubbles"></div>
+  <div id="toasts"></div>
+  <div id="help">WASD 移动 · Shift 奔跑 · 空格 跳 · 鼠标 视角 · E 互动 · Tab 菜单 · M 地图</div>
+</div>
+<div id="banner"><div id="bn-en"></div><div id="bn-zh"></div><div id="bn-sub"></div></div>
+<div id="dialog" class="hide"><div id="dlg-name"></div><div id="dlg-text"></div><div id="dlg-next">▼</div></div>
+<div id="menu" class="hide"><div id="menu-title"></div><div id="menu-list"></div></div>
+<div id="pause" class="hide"><div id="pz-tabs"></div><div id="pz-body"></div><div id="pz-close">✕ 关闭</div></div>
+<div id="touch" class="hide">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="tb-act" class="tb">互动</div><div id="tb-run" class="tb">跑</div><div id="tb-jump" class="tb">跳</div><div id="tb-menu" class="tb">菜单</div>
+</div>
+<div id="fade"></div>
+<div id="title">
+  <div id="t-bg"></div>
+  <div id="t-logo"><span>TOKYO</span><span class="r">STROLL</span><i>東京漫步</i></div>
+  <div id="t-sub">第三人称 · 实景地图 · 都市探索</div>
+  <div id="t-btns"><div class="tbtn" id="t-new">新的旅程</div><div class="tbtn hide" id="t-cont">继续旅程</div></div>
+  <div id="t-load">正在加载东京…</div>
+  <div id="t-credit">地图数据 © OpenStreetMap contributors</div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

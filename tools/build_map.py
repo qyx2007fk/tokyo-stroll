@@ -1,0 +1,122 @@
+"""把 OpenStreetMap 原始数据(.osm)转换成游戏用的精简 JSON。
+用法: python3 tools/build_map.py <osm目录> <区域名> <输出json>
+数据 (c) OpenStreetMap contributors, ODbL."""
+import xml.etree.ElementTree as ET, glob, math, json, collections, sys
+D={"shibuya":(35.65950,139.70055),"shinjuku":(35.6925,139.7025),"akihabara":(35.6995,139.7715),"asakusa":(35.7125,139.7965)}
+SRC,NAME,OUT=sys.argv[1:4]
+LAT0,LON0=D[NAME]
+MX=111320*math.cos(math.radians(LAT0)); MZ=110940
+def xz(lat,lon): return (round((lon-LON0)*MX,1), round(-(lat-LAT0)*MZ,1))
+nodes={};ways={};rels={};ntags={}
+for f in glob.glob(SRC+"/c_*.osm"):
+    r=ET.parse(f).getroot()
+    for n in r.findall("node"):
+        i=n.get("id"); nodes[i]=(float(n.get("lat")),float(n.get("lon")))
+        t={x.get("k"):x.get("v") for x in n.findall("tag")}
+        if t: ntags[i]=t
+    for w in r.findall("way"):
+        ways[w.get("id")]=([x.get("ref") for x in w.findall("nd")],{x.get("k"):x.get("v") for x in w.findall("tag")})
+    for w in r.findall("relation"):
+        rels[w.get("id")]=([(m.get("type"),m.get("ref"),m.get("role")) for m in w.findall("member")],{x.get("k"):x.get("v") for x in w.findall("tag")})
+def pts(nd): return [xz(*nodes[i]) for i in nd if i in nodes]
+def runs(p):
+    cur=[];res=[]
+    for q in p:
+        if abs(q[0])<470 and abs(q[1])<500: cur.append(q)
+        else:
+            if len(cur)>1: res.append(cur)
+            cur=[]
+    if len(cur)>1: res.append(cur)
+    return res
+def nm(t): return t.get("name") or t.get("name:ja") or t.get("name:en") or ""
+def en(t): return t.get("name:en") or ""
+def height(t,area,wid):
+    try:
+        if "height" in t: return round(float(t["height"].split()[0].replace("m","")),1)
+    except: pass
+    try:
+        if "building:levels" in t: return round(float(t["building:levels"])*3.6+2,1)
+    except: pass
+    h=int(wid)%5
+    if t.get("building") in("shrine","temple") or t.get("amenity")=="place_of_worship": return 9+h*1.5
+    return round(6+h*3+min(18,math.sqrt(area)*0.5),1)
+def area(p):
+    a=0
+    for i in range(len(p)):
+        x1,z1=p[i];x2,z2=p[(i+1)%len(p)]; a+=x1*z2-x2*z1
+    return abs(a)/2
+out=collections.defaultdict(list)
+cnt=collections.Counter()
+def addb(p,t,wid):
+    if len(p)<4: return
+    if p[0]==p[-1]: p=p[:-1]
+    a=area(p)
+    if a<12: return
+    cx=sum(q[0] for q in p)/len(p); cz=sum(q[1] for q in p)/len(p)
+    if abs(cx)>420 or abs(cz)>450: return
+    if t.get("building") in("roof",) or t.get("location")=="underground" : return
+    try:
+        if float(t.get("building:levels","1"))<=0 or t.get("layer","0").startswith("-"): return
+    except: pass
+    b={"p":p,"h":height(t,a,wid)}
+    try: b["m"]=round(float(t.get("min_height",0)),1) or None
+    except: b["m"]=None
+    if not b["m"]: del b["m"]
+    if nm(t): b["n"]=nm(t)
+    if en(t): b["e"]=en(t)
+    k=t.get("shop") or t.get("amenity") or t.get("tourism") or t.get("building")
+    if k and k!="yes": b["k"]=k
+    out["b"].append(b)
+used=set()
+for rid,(mem,t) in rels.items():
+    if ("building" in t or "building:part" in t) and t.get("type")=="multipolygon":
+        for ty,ref,role in mem:
+            if ty=="way" and role in("outer","") and ref in ways:
+                addb(pts(ways[ref][0]),t,ref); used.add(ref)
+for wid,(nd,t) in ways.items():
+    p=pts(nd)
+    if len(p)<2: continue
+    if ("building" in t or "building:part" in t) and wid not in used and nd[0]==nd[-1]:
+        addb(p,t,wid)
+    elif "highway" in t:
+        h=t["highway"]; cnt[h]+=1
+        if t.get("tunnel") in("yes","building_passage") and h not in("footway",): 
+            if t.get("layer","0").startswith("-"): continue
+        if t.get("indoor")=="yes" or t.get("level","0").startswith("-") or t.get("layer","0").startswith("-"): continue
+        if h in("proposed","construction","corridor","elevator","platform"): continue
+        r={"t":h}
+        if t.get("footway")=="crossing": r["x"]=1
+        if nm(t): r["n"]=nm(t)
+        if t.get("bridge"): r["br"]=1
+        if t.get("lanes"): 
+            try:r["l"]=int(t["lanes"])
+            except:pass
+        if t.get("area")=="yes": r["a"]=1
+        for q in runs(p): out["r"].append(dict(r,p=q))
+    elif t.get("railway") in("rail","light_rail") :
+        if t.get("tunnel") or t.get("layer","0").startswith("-"): continue
+        for q in runs(p): out["rail"].append({"p":q,"br":1 if t.get("bridge") else 0,"n":nm(t)})
+    elif (t.get("natural")=="water" or t.get("waterway")=="riverbank") and nd[0]==nd[-1]:
+        out["w"].append({"p":p[:-1]})
+    elif t.get("waterway") in("river","canal"):
+        for q in runs(p): out["wl"].append({"p":q,"n":nm(t)})
+    elif t.get("leisure") in("park","garden","playground") or t.get("landuse") in("grass",) or t.get("natural") in("wood",):
+        if nd[0]==nd[-1]: out["g"].append({"p":p[:-1],"n":nm(t)})
+for i,t in ntags.items():
+    if i not in nodes: continue
+    x,z=xz(*nodes[i])
+    if abs(x)>400 or abs(z)>430: continue
+    k=t.get("shop") or t.get("amenity") or t.get("tourism") or (t.get("railway") if t.get("railway") in("station","subway_entrance") else None) or (t.get("highway") if t.get("highway") in("traffic_signals","crossing") else None) or (t.get("natural") if t.get("natural")=="tree" else None)
+    if not k: continue
+    if k in("tree","traffic_signals","crossing"):
+        out[k].append([x,z]); continue
+    if k=="vending_machine": out["vend"].append([x,z]); continue
+    if not t.get("name") and k!="subway_entrance": continue
+    if t.get("level","0").startswith("-"): continue
+    d={"x":x,"z":z,"k":k,"n":nm(t)}
+    if en(t): d["e"]=en(t)
+    if t.get("cuisine"): d["c"]=t["cuisine"]
+    if t.get("ref"): d["ref"]=t["ref"]
+    out["poi"].append(d)
+print({k:len(v) for k,v in out.items()}); print([ (b["n"],b["h"]) for b in out["b"] if b.get("n") and b["h"]>60])
+json.dump(out,open(OUT,"w"),ensure_ascii=False,separators=(",",":"))
