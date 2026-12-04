@@ -93,8 +93,34 @@ function gait(ph, w, run) {
   const s = Math.sin(ph), c = Math.cos(ph), A = (0.5 + run * 0.5) * w, swing = Math.max(0, c);
   return { hip: -s * A - run * 0.18 * w, knee: (0.12 + (0.95 + run * 0.85) * swing * swing + Math.max(0, -s) * 0.25 * run) * w, sh: s * A * (0.75 + run * 0.35), el: -(0.18 + run * 1.15 + Math.max(0, s) * (0.3 + run * 0.2)) * w };
 }
+// 日式买菜车（ママチャリ）
+export function makeBike() {
+  const g = new THREE.Group(), fr = toon(0xc62828), dk = toon(0x1a1a1e), mt = toon(0xb9bcc2);
+  const tube = (a, b, r, m) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), l = A.distanceTo(B), c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 6), m); c.position.copy(A).add(B).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()); c.castShadow = true; g.add(c); return c; };
+  const wheel = z => { const w = new THREE.Group(); w.position.set(0, 0.33, z); const t = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.03, 6, 24), dk); t.rotation.y = Math.PI / 2; w.add(t); for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.6, 0.01), mt); sp.rotation.x = i / 6 * Math.PI; w.add(sp); } g.add(w); return w; };
+  const rw = wheel(-0.5), fw = wheel(0.55), C = [0, 0.32, 0.02];
+  tube(C, [0, 0.33, -0.5], 0.022, fr); tube(C, [0, 0.86, -0.24], 0.026, fr); tube([0, 0.33, -0.5], [0, 0.82, -0.22], 0.018, fr); tube(C, [0, 0.82, 0.42], 0.03, fr); tube([0, 0.82, 0.42], [0, 0.33, 0.55], 0.022, mt); tube([0, 0.82, 0.42], [0, 1.04, 0.38], 0.02, mt);
+  tube([-0.28, 1.06, 0.3], [0.28, 1.06, 0.3], 0.016, mt); tube([0, 1.04, 0.38], [0, 1.06, 0.3], 0.016, mt);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.26), dk); seat.position.set(0, 0.9, -0.25); g.add(seat);
+  const bk = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.28), mt); bk.position.set(0, 0.88, 0.62); g.add(bk);
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.36), mt); rack.position.set(0, 0.74, -0.48); g.add(rack);
+  for (const z of [-0.5, 0.55]) { const fd = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 16, 1, true, 0, Math.PI * 0.8), mt); fd.rotation.set(0, 0, Math.PI / 2); fd.rotation.y = z < 0 ? 0.2 : Math.PI + 0.2; fd.position.set(0, 0.33, z); }
+  const crank = new THREE.Group(); crank.position.set(...C); g.add(crank); for (const s of [-1, 1]) { const arm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.17, 0.03).translate(0, -0.085, 0), mt); arm.position.x = s * 0.1; arm.rotation.x = s > 0 ? 0 : Math.PI; crank.add(arm); }
+  g.userData = { rw, fw, crank, a: 0 }; g.visible = false; return g;
+}
+// 双骨骼 IK：腿局部平面内（前 z，下 -y）求髋/膝角
+function legIK(L, ty, tz) { const L1 = DIM.thigh, L2 = DIM.shin + 0.04, d = Math.min(Math.hypot(ty, tz), (L1 + L2) * 0.995), a = Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)))), k = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)))), phi = Math.atan2(tz, -ty); L.h.rotation.x = -(phi + a); L.k.rotation.x = k; }
 export function animateHuman(g, speed, dt, t, st) {
   const u = g.userData, y = st ? st.y : 0, vy = st ? st.vy : 0;
+  if (st && st.bike) {
+    const b = st.bike.userData; b.a += speed * dt / 0.33 * 0.45; b.rw.rotation.x = b.fw.rotation.x = -b.a / 0.45 * 1; b.crank.rotation.x = -b.a;
+    u.body.position.set(0, 0.02, -0.2); u.body.rotation.set(0.05, 0, -(st.turn || 0) * 0.04); u.hips.rotation.set(0, 0, 0); u.torso.rotation.set(0.38, 0, 0); u.head.rotation.set(-0.3, 0, 0); u.torso.scale.setScalar(1);
+    const hy = DIM.hip + 0.02, hz = -0.2;
+    for (const [L, o] of [[u.legL, 0], [u.legR, Math.PI]]) { const a = -b.a + o, py = 0.32 + Math.cos(a) * 0.16, pz = 0.02 + Math.sin(a) * 0.16; legIK(L, py - hy + 0.06, pz - hz); }
+    for (const A of [u.armL, u.armR]) { A.s.rotation.set(-1.05, 0, 0); A.e.rotation.x = -0.35; } u.armL.s.rotation.z = -0.1; u.armR.s.rotation.z = 0.1;
+    u.w = 0; u.run = 0; u.air = 0; return;
+  }
+  u.body.position.z = 0;
   u.w = damp(u.w, Math.min(1, speed / 2.6), 9, dt); u.run = damp(u.run, Math.max(0, Math.min(1, (speed - 3.6) / 3)), 7, dt);
   u.air = damp(u.air, y > 0.02 ? 1 : 0, y > 0.02 ? 18 : 12, dt);
   if (st && st.landed) u.squash = Math.min(1, st.landed);
@@ -119,13 +145,15 @@ export function animateHuman(g, speed, dt, t, st) {
 
 export class Player {
   constructor() {
-    this.model = makeHuman({ glasses: true, bag: true });
+    this.model = makeHuman({ glasses: true, bag: true }); this.bike = makeBike(); this.model.add(this.bike); this.riding = false;
     this.pos = new THREE.Vector3(); this.vy = 0; this.yaw = 0; this.speed = 0; this.walked = 0; this.turn = 0; this.landed = 0; this.st = { y: 0, vy: 0, turn: 0, landed: 0 };
   }
+  setLook(look) { const old = this.model; this.model = makeHuman({ glasses: true, bag: true, ...look }); this.model.add(this.bike); this.model.position.copy(old.position); this.model.rotation.copy(old.rotation); return old; }
+  ride(on) { this.riding = on; this.bike.visible = on; this.st.bike = on ? this.bike : null; }
   update(dt, input, camYaw, world) {
     let mx = input.mx, mz = input.mz; const l = Math.hypot(mx, mz);
     if (l > 1) { mx /= l; mz /= l; }
-    const max = input.run ? 7.2 : 3.2, target = Math.min(1, l) * max;
+    const max = this.riding ? (input.run ? 12 : 8) : input.run ? 7.2 : 3.2, target = Math.min(1, l) * max;
     this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 6.5 : 11));
     let turn = 0;
     if (l > 0.05) {
@@ -142,11 +170,11 @@ export class Player {
     }
     this.turn = Math.max(-4, Math.min(4, turn));
     const wasAir = this.pos.y > 0;
-    if (input.jump && this.pos.y <= 0.001) this.vy = 5.4;
+    if (input.jump && this.pos.y <= 0.001 && !this.riding) this.vy = 5.4;
     this.vy -= 15 * dt; this.pos.y = Math.max(0, this.pos.y + this.vy * dt);
     this.landed = 0; if (this.pos.y === 0) { if (wasAir) this.landed = Math.min(1, -this.vy / 6); this.vy = 0; }
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;
-    Object.assign(this.st, { y: this.pos.y, vy: this.vy, turn: this.turn, landed: this.landed });
+    Object.assign(this.st, { y: this.pos.y, vy: this.vy, turn: this.turn, landed: this.landed, bike: this.riding ? this.bike : null });
   }
 }
 

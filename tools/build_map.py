@@ -2,7 +2,7 @@
 用法: python3 tools/build_map.py <osm目录> <区域名> <输出json>
 数据 (c) OpenStreetMap contributors, ODbL."""
 import xml.etree.ElementTree as ET, glob, math, json, collections, sys
-D={"shibuya":(35.65950,139.70055),"shinjuku":(35.6925,139.7025),"akihabara":(35.6995,139.7715),"asakusa":(35.7125,139.7965)}
+D={"shibuya":(35.65950,139.70055),"shinjuku":(35.6925,139.7025),"akihabara":(35.6995,139.7715),"asakusa":(35.7125,139.7965),"ueno":(35.7120,139.7740),"harajuku":(35.6700,139.7050),"ginza":(35.6715,139.7650)}
 SRC,NAME,OUT=sys.argv[1:4]
 LAT0,LON0=D[NAME]
 MX=111320*math.cos(math.radians(LAT0)); MZ=110940

@@ -1,4 +1,4 @@
-import { STATS, PERIODS, ITEMS, DISTRICTS, CONFIDANTS } from './game.js';
+import { STATS, PERIODS, ITEMS, DISTRICTS, CONFIDANTS, OUTFITS, GACHA } from './game.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -103,7 +103,7 @@ export class UI {
   openPause(ctx, tab = 0) { this.ctx = ctx; this.pauseOpen = true; this.show('pause', true); this.sfx.swish?.(); this.tab(tab); }
   closePause() { if (!this.pauseOpen) return; this.pauseOpen = false; this.show('pause', false, 300); this.sfx.click(); }
   tab(t) {
-    const names = ['状态', '协助人', '东京手帐', '地图', '系统'], tabs = $('pz-tabs'), body = $('pz-body'), { game, world, player } = this.ctx;
+    const names = ['状态', '协助人', '东京手帐', '地图', '收藏', '系统'], tabs = $('pz-tabs'), body = $('pz-body'), { game, world, player } = this.ctx;
     const cut = this._tab !== undefined && this._tab !== t && tabs.children.length; this._tab = t; if (cut) { const sl = $('pz-slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
     body.classList.remove('cut'); void body.offsetWidth; body.classList.add('cut');
     tabs.innerHTML = ''; names.forEach((n, i) => { const d = document.createElement('div'); d.textContent = n; d.style.setProperty('--i', i); if (cut) d.style.animation = 'none'; if (i === t) d.className = 'on'; d.onclick = () => { this.sfx.blip(); this.tab(i); }; tabs.appendChild(d); });
@@ -122,8 +122,15 @@ export class UI {
       for (const k in DISTRICTS) if (k !== world.id) h += `<div class="card"><b>${DISTRICTS[k].zh}</b> <small>已打卡 ${game.lmCount(k)} 处</small> — ${DISTRICTS[k].desc}</div>`;
     } else if (t === 3) {
       h = `<h2>${DISTRICTS[world.id].ja} MAP</h2><canvas id="bigmap" width="1024" height="1024"></canvas><div>白=你　<span style="color:#ffd84a">黄=地标</span>　<span style="color:#4fc3ff">蓝=车站</span>　<span style="color:#ff6bd5">粉=协助人</span></div>`;
+    } else if (t === 4) {
+      const gc = game.s.gacha || {}, got = GACHA.filter(([n]) => gc[n]).length;
+      h = `<h2>收藏 COLLECTION　¥${game.s.money.toLocaleString()}</h2>`;
+      h += `<div class="card"><b>交通</b><br>${game.s.suica ? '<span class="lm ok">Suica 卡（车费 9 折）</span>' : '<span class="lm">Suica 卡 — 在车站购买</span>'}${game.s.bike ? '<span class="lm ok">自行车（B 键骑乘）</span>' : '<span class="lm">自行车 — 自行车店有售</span>'}</div>`;
+      h += `<div class="card"><b>服装</b> <small>${game.s.outfits.length} / ${Object.keys(OUTFITS).length}</small><br>` + Object.entries(OUTFITS).map(([k, o]) => `<span class="lm ${game.s.outfits.includes(k) ? 'ok' : ''}">${game.s.outfit === k ? '▶ ' : ''}${game.s.outfits.includes(k) ? esc(o.zh) : '？？？'}</span>`).join('') + '</div>';
+      h += `<div class="card"><b>扭蛋「东京名物」</b> <small>${got} / ${GACHA.length}${got === GACHA.length ? ' COMPLETE!' : ''}</small><br>` + GACHA.map(([n]) => `<span class="lm ${gc[n] ? 'ok' : ''}">${gc[n] ? esc(n) + (gc[n] > 1 ? ' ×' + gc[n] : '') : '？？？'}</span>`).join('') + '</div>';
+      h += `<div class="card"><b>美食手帐</b> <small>${(game.s.gourmet || []).length} 家</small><br>${(game.s.gourmet || []).slice(-24).map(n => `<span class="lm ok">${esc(n)}</span>`).join('') || '还没在外面吃过饭'}</div>`;
     } else {
-      h = `<h2>系统 SYSTEM</h2><div class="card">WASD/方向键 移动 · Shift 奔跑 · 空格 跳跃 · 鼠标 视角（点击画面锁定）<br>E 互动/对话 · Tab/Esc 菜单 · M 地图 · 触屏：左摇杆移动、右侧滑动视角<br>在车站/地铁口可乘车前往其他街区或回家休息。活动会消耗时段，属性提升后可推进协助人剧情。</div>
+      h = `<h2>系统 SYSTEM</h2><div class="card">WASD/方向键 移动 · Shift 奔跑 · 空格 跳跃 · 鼠标 视角（点击画面锁定）<br>E 互动/对话 · B 骑车 · T 路边拦出租车 · Tab/Esc 菜单 · M 地图 · 触屏：左摇杆移动、右侧滑动视角<br>在车站/地铁口可乘车前往其他街区或回家休息。活动会消耗时段，属性提升后可推进协助人剧情。</div>
       <div class="btn" id="b-music">音乐：${game.s.music ? '开' : '关'}</div><div class="btn" id="b-time">跳到下一时段</div><div class="btn" id="b-reset">重置存档</div>
       <div class="card"><small>地图数据 © OpenStreetMap contributors (ODbL)。本作为同人致敬作品，与 ATLUS / SEGA 无关。</small></div>`;
     }
@@ -137,8 +144,8 @@ export class UI {
       g.fillStyle = '#fff'; g.font = '900 15px sans-serif'; g.strokeStyle = '#000'; g.lineWidth = 3;
       for (const p of world.landmarks) if (game.found.has(p.id)) { g.strokeText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); g.fillText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); }
     }
-    if (t === 4) {
-      $('b-music').onclick = () => { this.ctx.toggleMusic(); this.tab(4); };
+    if (t === 5) {
+      $('b-music').onclick = () => { this.ctx.toggleMusic(); this.tab(5); };
       $('b-time').onclick = () => { this.closePause(); this.ctx.skipTime(); };
       $('b-reset').onclick = () => { if (confirm('确定要删除存档并重新开始吗？')) { localStorage.removeItem('tokyo-stroll-save'); location.reload(); } };
     }

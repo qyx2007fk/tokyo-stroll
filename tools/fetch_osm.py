@@ -1,5 +1,5 @@
 import urllib.request, time, sys, os
-D={"shibuya":(35.65950,139.70055),"shinjuku":(35.6925,139.7025),"akihabara":(35.6995,139.7715),"asakusa":(35.7125,139.7965)}
+D={"shibuya":(35.65950,139.70055),"shinjuku":(35.6925,139.7025),"akihabara":(35.6995,139.7715),"asakusa":(35.7125,139.7965),"ueno":(35.7120,139.7740),"harajuku":(35.6700,139.7050),"ginza":(35.6715,139.7650)}
 for name in sys.argv[1:]:
     la,lo=D[name]; W,S,E,N=lo-0.0045,la-0.004,lo+0.0045,la+0.004
     os.makedirs(name,exist_ok=True)

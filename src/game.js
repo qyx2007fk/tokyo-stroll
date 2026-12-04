@@ -3,17 +3,45 @@ export const STATS = { know: '知识', guts: '胆量', dex: '灵巧', kind: '温
 const LV = [0, 5, 12, 22, 35];
 export const PERIODS = ['上午', '下午', '傍晚', '夜晚'];
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
-export const ITEMS = { onigiri: '饭团', coffee: '罐装咖啡', figure: '限定手办', omamori: '御守', sweets: '人形烧', medicine: '感冒药', flower: '花束', cd: '爵士唱片', book: '文库本' };
+export const ITEMS = { onigiri: '饭团', coffee: '罐装咖啡', figure: '限定手办', omamori: '御守', sweets: '人形烧', medicine: '感冒药', flower: '花束', cd: '爵士唱片', book: '文库本', crepe: '可丽饼', taiyaki: '鲷鱼烧',
+  p_cat: '黑猫布偶', p_panda: '熊猫布偶', p_dog: '八公布偶', p_kaiju: '怪兽布偶', p_dango: '团子布偶' };
+export const PLUSH = ['p_cat', 'p_panda', 'p_dog', 'p_kaiju', 'p_dango'];
+// 服装：look 覆盖到主角模型；charm 为首次购入奖励
+export const OUTFITS = {
+  school: { zh: '秀尽学园制服', price: 0, charm: 0, look: {} },
+  hoodie: { zh: '灰色连帽卫衣', price: 3800, charm: 1, look: { top: 0x8a8d93, bottom: 0x2a3a5a, accent: 0xffffff } },
+  sport: { zh: '蓝色运动服', price: 4500, charm: 1, shop: 'sport', look: { top: 0x1e5bd8, bottom: 0x1e5bd8, accent: 0xffffff, shoe: 0xf2f2f2 } },
+  harajuku: { zh: '原宿系彩色套装', price: 5800, charm: 2, district: 'harajuku', look: { top: 0xff8fc8, bottom: 0x6ad1e3, accent: 0xfff25a, hat: 0xfff25a } },
+  street: { zh: '黄黑街头潮牌', price: 6800, charm: 2, look: { top: 0xf0c419, bottom: 0x111111, accent: 0x111111, hat: 0x111111 } },
+  yukata: { zh: '藏青浴衣', price: 9800, charm: 3, district: 'asakusa', look: { top: 0x1d3b6e, bottom: 0x1d3b6e, accent: 0xd4a017, shoe: 0x8a5a34 } },
+  suit: { zh: '炭灰西装', price: 12000, charm: 3, look: { top: 0x2b2f3a, bottom: 0x2b2f3a, accent: 0x8a1a2a } },
+  phantom: { zh: '怪盗风长大衣', price: 25000, charm: 5, shop: 'dept', look: { top: 0x0c0c0e, bottom: 0x0c0c0e, accent: 0xe60012, shoe: 0x6a0a10 } },
+};
+// 扭蛋「东京名物」系列，w 为权重
+export const GACHA = [
+  ['八公', 10], ['雷门灯笼', 10], ['招财猫', 10], ['达摩', 10], ['山手线电车', 9], ['熊猫', 9], ['人形烧', 9], ['可丽饼', 8], ['和光钟楼', 6], ['怪兽头像', 5], ['东京塔', 3], ['晴空塔', 1.5],
+];
+export const CUISINE = { ramen: '拉面', sushi: '寿司', japanese: '和食', chinese: '中华料理', italian: '意大利菜', korean: '韩国料理', curry: '咖喱', yakiniku: '烤肉', udon: '乌冬面', soba: '荞麦面', burger: '汉堡', coffee_shop: '咖啡', tempura: '天妇罗',
+  tonkatsu: '炸猪排', okonomiyaki: '大阪烧', takoyaki: '章鱼烧', yakitori: '烤鸡串', french: '法国菜', indian: '印度菜', thai: '泰国菜', pizza: '披萨', crepe: '可丽饼', donburi: '盖饭', beef_bowl: '牛丼', gyudon: '牛丼',
+  sandwich: '三明治', chicken: '炸鸡', seafood: '海鲜', steak_house: '牛排', vietnamese: '越南菜', cake: '蛋糕', donut: '甜甜圈', ice_cream: '冰淇淋', noodle: '面食', dumpling: '饺子', bagel: '贝果', tea: '茶', fish: '鱼料理', monjayaki: '文字烧', unagi: '鳗鱼饭', kaiseki: '怀石料理', sukiyaki: '寿喜烧', shabu_shabu: '涮锅', izakaya: '居酒屋料理' };
+// 协助人喜欢的礼物
+export const LIKES = { kanade: ['cd', 'flower', 'coffee', 'crepe'], mizuki: ['omamori', 'flower', 'sweets', 'taiyaki'], toru: ['figure', 'p_kaiju', 'p_cat', 'coffee'], daigo: ['onigiri', 'sweets', 'p_dog', 'taiyaki'] };
 
 export const DISTRICTS = {
-  shibuya: { zh: '涩谷', ja: '渋谷', en: 'SHIBUYA', spawn: [8, 44], fare: 0, desc: '全向十字路口与忠犬八公',
+  shibuya: { zh: '涩谷', ja: '渋谷', en: 'SHIBUYA', ll: [35.65950, 139.70055], spawn: [8, 44], fare: 0, desc: '全向十字路口与忠犬八公',
     chat: ['今天的十字路口人也太多了吧……', '在八公像前等人，结果找不到人。', '听说中央街新开了一家可丽饼店。', '109 的打折季要开始了！', '好想去看电影啊。', '期末考试完全没复习……', '那个戴眼镜的学生，包里是不是有只猫？', '宫下公园晚上的夜景不错哦。'] },
-  shinjuku: { zh: '新宿', ja: '新宿', en: 'SHINJUKU', spawn: [-120, 20], fare: 170, desc: '不夜城歌舞伎町与东口商圈',
+  shinjuku: { zh: '新宿', ja: '新宿', en: 'SHINJUKU', ll: [35.6925, 139.7025], spawn: [-120, 20], fare: 170, desc: '不夜城歌舞伎町与东口商圈',
     chat: ['歌舞伎町的霓虹灯晃得眼睛疼。', '新宿站我已经迷路第三次了。', '那边的占卜师据说很准。', '末班电车是几点来着？', '今晚去黄金街喝一杯吧。', '哥斯拉头像在哪边？', '伊势丹地下的便当超好吃。', '东口的大屏幕猫好可爱。'] },
-  akihabara: { zh: '秋叶原', ja: '秋葉原', en: 'AKIHABARA', spawn: [150, 110], fare: 200, desc: '电器街与御宅圣地',
+  akihabara: { zh: '秋叶原', ja: '秋葉原', en: 'AKIHABARA', ll: [35.6995, 139.7715], spawn: [150, 110], fare: 200, desc: '电器街与御宅圣地',
     chat: ['新番的手办已经开订了！', '扭蛋又抽到重复的……', '女仆咖啡厅的传单拿了五张。', '这台中古主机才三千日元？', '无线电会馆的十楼去过吗？', '今天中央大道是步行者天国。', '显卡又涨价了。', '街机厅的音游大佬太强了。'] },
-  asakusa: { zh: '浅草', ja: '浅草', en: 'ASAKUSA', spawn: [-10, 170], fare: 220, desc: '雷门、仲见世与浅草寺',
+  asakusa: { zh: '浅草', ja: '浅草', en: 'ASAKUSA', ll: [35.7125, 139.7965], spawn: [-10, 170], fare: 220, desc: '雷门、仲见世与浅草寺',
     chat: ['雷门的大灯笼好壮观！', '仲见世的人形烧刚出炉。', '我抽到了凶签……', '穿和服散步真不错。', '从这里能看到晴空塔呢。', '浅草寺的香火好旺。', '坐一次人力车要多少钱？', '炸肉饼排了好长的队。'] },
+  ueno: { zh: '上野', ja: '上野', en: 'UENO', ll: [35.7120, 139.7740], spawn: [170, 40], desc: '上野恩赐公园、不忍池与阿美横丁',
+    chat: ['阿美横的海鲜好便宜！', '今天动物园的熊猫出来了吗？', '不忍池的莲花还没开呢。', '西乡隆盛的铜像比想象中矮。', '博物馆的特展排了一个小时。', '上野站的公园口好挤。', '买了一大袋巧克力，才一千日元。', '樱花季的时候这里全是人。'] },
+  harajuku: { zh: '原宿', ja: '原宿', en: 'HARAJUKU', ll: [35.6700, 139.7050], spawn: [-195, -20], desc: '竹下通、表参道与明治神宫',
+    chat: ['竹下通的可丽饼必须吃！', '这身打扮会不会太夸张了？', '明治神宫的大鸟居好壮观。', '表参道的榉树好漂亮。', '刚被星探搭讪了！……骗你的。', '彩虹棉花糖拍照超好看。', '原宿站的旧站舍好怀念。', '去 Laforet 逛逛吧。'] },
+  ginza: { zh: '银座', ja: '銀座', en: 'GINZA', ll: [35.6715, 139.7650], spawn: [12, 30], desc: '和光钟楼、步行者天国与歌舞伎座',
+    chat: ['和光的钟声响了。', '周末中央通是步行者天国哦。', '歌舞伎座的一幕见席好便宜。', '银座的寿司……一贯就要好几千。', '这条街连路灯都很高级。', '买了个包，这个月要吃土了。', 'GINZA SIX 的屋顶花园很安静。', '有乐町的高架下有好多居酒屋。'] },
 };
 
 export const CONFIDANTS = [
@@ -50,19 +78,19 @@ export const CONFIDANTS = [
 const A = (l, o) => ({ l, ...o });
 // 各类店铺的可选行动：cost 花费, time 消耗时段, st 属性, item 获得物品, earn 打工收入
 export const ACTS = {
-  conv: { intro: '欢迎光临——', opts: [A('买饭团', { cost: 150, item: 'onigiri' }), A('买罐装咖啡', { cost: 130, item: 'coffee' }), A('在这里打工', { earn: 3200, time: 1, st: { kind: 1 }, msg: '收银、补货、微笑服务……辛苦的一班结束了。' })] },
+  conv: { intro: '欢迎光临——', opts: [A('买饭团', { cost: 150, item: 'onigiri' }), A('买罐装咖啡', { cost: 130, item: 'coffee' }), A('买一张刮刮乐', { cost: 200, sp: 'lottery' }), A('在这里打工', { earn: 3200, time: 1, st: { kind: 1 }, msg: '收银、补货、微笑服务……辛苦的一班结束了。' })] },
   vend: { intro: '自动贩卖机嗡嗡作响。', opts: [A('买罐装咖啡', { cost: 130, item: 'coffee' })] },
-  cafe: { intro: '店里飘着咖啡的香气。', opts: [A('点杯咖啡自习', { cost: 500, time: 1, st: { know: 2 }, msg: '在咖啡香里，书上的内容格外好懂。' }), A('点份甜点发呆', { cost: 700, time: 1, st: { kind: 1, charm: 1 }, msg: '看着窗外的人流，心情平静了下来。' })] },
-  eat: { intro: '请问几位？', opts: [A('吃一顿正餐', { cost: 1200, time: 1, st: { charm: 1, guts: 1 }, msg: '吃得很满足。' }), A('挑战特大份', { cost: 1800, time: 1, st: { guts: 3 }, msg: '……总算全吃完了。胃在抗议，但很有成就感。' })] },
-  fast: { intro: '欢迎光临！请问要点什么？', opts: [A('大胃王汉堡挑战', { cost: 800, time: 1, st: { guts: 2 }, msg: '硬着头皮吃完了。' }), A('随便吃点', { cost: 500, st: { kind: 0 }, msg: '填饱了肚子。' })] },
+  cafe: { intro: '店里飘着咖啡的香气。', meal: true, opts: [A('点杯咖啡自习', { cost: 500, time: 1, st: { know: 2 }, msg: '在咖啡香里，书上的内容格外好懂。' }), A('点份甜点发呆', { cost: 700, time: 1, st: { kind: 1, charm: 1 }, msg: '看着窗外的人流，心情平静了下来。' }), A('在这里打工（咖啡师）', { earn: 3000, time: 1, st: { dex: 1 }, msg: '拉花终于拉出了心形。' })] },
+  eat: { intro: '请问几位？', meal: true, opts: [A('吃一顿正餐', { cost: 1200, time: 1, st: { charm: 1, guts: 1 }, msg: '吃得很满足。' }), A('挑战特大份', { cost: 1800, time: 1, st: { guts: 3 }, msg: '……总算全吃完了。胃在抗议，但很有成就感。' }), A('在后厨打工', { earn: 3800, time: 1, st: { guts: 1, kind: 1 }, msg: '洗了一整晚的碗，店长塞给你一份员工餐。' })] },
+  fast: { intro: '欢迎光临！请问要点什么？', meal: true, opts: [A('大胃王汉堡挑战', { cost: 800, time: 1, st: { guts: 2 }, msg: '硬着头皮吃完了。' }), A('随便吃点', { cost: 500, st: { kind: 0 }, msg: '填饱了肚子。' })] },
   book: { intro: '安静的店内摆满了书。', opts: [A('买本文库本读一读', { cost: 800, time: 1, st: { know: 3 }, item: 'book', msg: '读完了一本书，长了见识。' })] },
   karaoke: { intro: '请问需要几小时的包厢？', opts: [A('一个人唱个痛快', { cost: 900, time: 1, st: { charm: 2, guts: 1 }, msg: '唱到嗓子都哑了，痛快！' })] },
   cinema: { intro: '今日上映中。', opts: [A('看一场电影', { cost: 1500, time: 1, rnd: 3, msg: '电影很精彩，深受触动。' })] },
-  arcade: { intro: '游戏机的声音此起彼伏。', opts: [A('打街机练手速', { cost: 300, time: 1, st: { dex: 2 }, msg: '手指越来越灵活了。' }), A('抓娃娃', { cost: 500, st: { dex: 1 }, msg: '差一点点……不过摸到诀窍了。' })] },
-  figure: { intro: '货架上琳琅满目。', opts: [A('买限定手办', { cost: 2500, item: 'figure' }), A('研究展示的模型', { time: 1, st: { dex: 2 }, msg: '仔细观察了涂装与结构，学到了。' })] },
-  fashion: { intro: '欢迎光临～ 请随意看看。', opts: [A('置办一身行头', { cost: 3000, time: 1, st: { charm: 3 }, msg: '镜子里的自己焕然一新。' }), A('只是逛逛', { st: { charm: 0 }, msg: '逛了一圈，了解了最近的流行。' })] },
-  gift: { intro: '这里有各种伴手礼。', opts: [A('买人形烧', { cost: 600, item: 'sweets' })] },
-  sport: { intro: '来锻炼一下吗？', opts: [A('挥汗锻炼', { cost: 500, time: 1, st: { guts: 2 }, msg: '出了一身汗，身心都结实了。' })] },
+  arcade: { intro: '游戏机的声音此起彼伏。', opts: [A('打街机练手速', { cost: 300, time: 1, st: { dex: 2 }, msg: '手指越来越灵活了。' }), A('抓娃娃机', { cost: 200, sp: 'ufo' }), A('在游戏厅打工', { earn: 3400, time: 1, st: { dex: 1 }, msg: '换了一晚上的零钱，还修好了一台卡币的机器。' })] },
+  figure: { intro: '货架上琳琅满目。', opts: [A('买限定手办', { cost: 2500, item: 'figure' }), A('扭一次扭蛋', { cost: 300, sp: 'gacha' }), A('卖掉收藏品', { sp: 'sell' }), A('研究展示的模型', { time: 1, st: { dex: 2 }, msg: '仔细观察了涂装与结构，学到了。' })] },
+  fashion: { intro: '欢迎光临～ 请随意看看。', opts: [A('看看新衣服', { sp: 'outfit' }), A('试穿搭配', { time: 1, st: { charm: 1 }, msg: '在试衣间里研究了好久的搭配。' }), A('只是逛逛', { st: { charm: 0 }, msg: '逛了一圈，了解了最近的流行。' })] },
+  gift: { intro: '这里有各种伴手礼。', opts: [A('买人形烧', { cost: 600, item: 'sweets' }), A('买鲷鱼烧', { cost: 300, item: 'taiyaki' }), A('看看和服/浴衣', { sp: 'outfit' })] },
+  sport: { intro: '来锻炼一下吗？', opts: [A('看看运动服', { sp: 'outfit' }), A('挥汗锻炼', { cost: 500, time: 1, st: { guts: 2 }, msg: '出了一身汗，身心都结实了。' })] },
   flower: { intro: '店里开满了鲜花。', opts: [A('在花店打工', { earn: 3000, time: 1, st: { kind: 2 }, msg: '为客人搭配了花束，被道谢了。' }), A('买一束花', { cost: 1000, item: 'flower' })] },
   med: { intro: '身体哪里不舒服吗？', opts: [A('买感冒药', { cost: 700, item: 'medicine' })] },
   bar: { intro: '……学生？', night: true, need: ['guts', 3], deny: '「这里不是高中生该来的地方。」（需要 胆量 Lv3）', opts: [A('点无酒精饮料听大人聊天', { cost: 1000, time: 1, st: { charm: 2, know: 1 }, msg: '听了许多大人世界的故事。' })] },
@@ -70,14 +98,22 @@ export const ACTS = {
   relax: { intro: '欢迎，要放松一下吗？', opts: [A('按摩放松', { cost: 2000, time: 1, st: { kind: 1, guts: 1 }, msg: '全身的疲劳一扫而空。' })] },
   music: { intro: '店里放着爵士乐。', opts: [A('试听唱片', { time: 1, st: { charm: 1, dex: 1 }, msg: '沉浸在音乐里，节奏感变好了。' }), A('买爵士唱片', { cost: 1800, item: 'cd' })] },
   shrine: { intro: '庄严的气氛让人不由得挺直了背。', opts: [A('投币参拜', { cost: 100, flag: 'prayed', st: { kind: 1 }, msg: '双手合十，许了个愿。' }), A('抽签', { cost: 100, omikuji: true }), A('求御守', { cost: 800, item: 'omamori' })] },
+  gacha: { intro: '一排扭蛋机闪闪发光。', opts: [A('扭一次（东京名物系列）', { cost: 300, sp: 'gacha' })] },
+  sell: { intro: '高价收购中古商品！', opts: [A('卖掉收藏品', { sp: 'sell' })] },
+  rent: { intro: 'docomo 共享单车停车点。', opts: [A('租一辆共享单车', { cost: 165, sp: 'rent' })] },
+  bike: { intro: '各种自行车整齐地排着。', opts: [A('买一辆买菜车（ママチャリ）', { cost: 15800, sp: 'buybike' })] },
+  taxi: { intro: '出租车停靠点。', opts: [A('叫一辆出租车', { sp: 'taxi' })] },
+  crepe: { intro: '甜甜的香味飘了过来。', meal: true, opts: [A('买可丽饼', { cost: 550, item: 'crepe', st: { charm: 1 }, msg: '草莓奶油可丽饼，拍照也好看。' })] },
+  stall: { intro: '「来来来，刚出锅的！」', meal: true, opts: [A('吃点小吃', { cost: 500, st: { guts: 1 }, msg: '站着吃完，热乎乎的。' }), A('买鲷鱼烧', { cost: 300, item: 'taiyaki' })] },
   pachinko: { intro: '震耳欲聋的钢珠声。', deny: '「未成年人禁止入内。」', need: ['guts', 99], opts: [] },
   art: { intro: '', opts: [A('仔细欣赏', { st: { know: 0 }, msg: '驻足欣赏了一会儿。' })] },
   look: { intro: '', opts: [A('从外面看看', { msg: '看了看，没什么特别要办的事。' })] },
+  dept: { intro: '欢迎光临。', opts: [A('逛逛服装楼层', { sp: 'outfit' }), A('买伴手礼点心', { cost: 600, item: 'sweets' }), A('在屋顶花园休息', { time: 1, st: { kind: 1, know: 1 }, msg: '在屋顶眺望东京的街景。' })] },
 };
 
 export class Game {
   constructor() { this.reset(); }
-  reset() { this.s = { day: 0, period: 1, money: 6000, stats: { know: 0, guts: 0, dex: 0, kind: 0, charm: 0 }, items: {}, found: [], ranks: {}, flags: {}, district: 'shibuya', pos: null, steps: 0, music: true }; this.found = new Set(); }
+  reset() { this.s = { day: 0, period: 1, money: 6000, stats: { know: 0, guts: 0, dex: 0, kind: 0, charm: 0 }, items: {}, found: [], ranks: {}, flags: {}, district: 'shibuya', pos: null, steps: 0, music: true, outfits: ['school'], outfit: 'school', gacha: {}, gourmet: [], aff: {}, bike: false, suica: false }; this.found = new Set(); }
   load() { try { const j = JSON.parse(localStorage.getItem('tokyo-stroll-save')); if (j && j.stats) { this.s = Object.assign(this.s, j); this.found = new Set(this.s.found); return true; } } catch (e) { } return false; }
   hasSave() { try { return !!localStorage.getItem('tokyo-stroll-save'); } catch (e) { return false; } }
   save() { this.s.found = [...this.found]; try { localStorage.setItem('tokyo-stroll-save', JSON.stringify(this.s)); } catch (e) { } }

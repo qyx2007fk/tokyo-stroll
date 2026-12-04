@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadDistrict, BOUND } from './world.js';
 import { Player, Crowd, Traffic, makeHuman, animateHuman } from './chars.js';
-import { Game, DISTRICTS, CONFIDANTS, ACTS, PERIODS, STATS, ITEMS } from './game.js';
+import { Game, DISTRICTS, CONFIDANTS, ACTS, PERIODS, STATS, ITEMS, OUTFITS, GACHA, PLUSH, LIKES } from './game.js';
+import { TransitUI, stationFor } from './transit.js';
 import { UI } from './ui.js';
 import { Sfx } from './audio.js';
 
@@ -84,6 +85,7 @@ function updateEnv(dt) {
 
 const sfx = new Sfx(), ui = new UI(sfx), game = new Game();
 const player = new Player(); scene.add(player.model);
+function applyOutfit() { const o = OUTFITS[game.s.outfit] || OUTFITS.school; scene.remove(player.setLook(o.look)); scene.add(player.model); }
 const crowd = new Crowd(scene, isTouch ? 80 : 150), traffic = new Traffic(scene, isTouch ? 18 : 34);
 let world = null, started = false, npcs = [], camYaw = Math.PI, camPitch = 0.15, camDist = 3.6, time = 0, fovK = 0;
 
@@ -97,6 +99,8 @@ addEventListener('keydown', e => {
   if (ui.key(e.code)) { e.preventDefault(); return; }
   keys.add(e.code);
   if (e.code === 'KeyE' || e.code === 'Enter') interact();
+  else if (e.code === 'KeyB') toggleBike();
+  else if (e.code === 'KeyT') hailTaxi();
   else if (e.code === 'Tab' || e.code === 'Escape') openPause(0);
   else if (e.code === 'KeyM') openPause(3);
   if (e.code === 'Space') e.preventDefault();
@@ -143,16 +147,17 @@ function readInput() {
 }
 
 // ---------- 街区 ----------
-async function enterDistrict(id, pos) {
+async function enterDistrict(id, pos, stId) {
   if (world) { scene.remove(world.group); world.dispose(); for (const n of npcs) scene.remove(n.model); ui.clearBubbles(); }
-  world = await loadDistrict(id); scene.add(world.group); game.s.district = id;
+  world = await loadDistrict(id, { ll: DISTRICTS[id].ll }); scene.add(world.group); game.s.district = id;
+  if (stId) { const sts = world.pois.filter(p => p.kind.act === 'station'), sp = sts.find(p => stationFor(p.n, id)?.id === stId) || sts[0]; if (sp) pos = [sp.x, sp.z]; }
   const D = DISTRICTS[id], p = world.findFree(...(pos || D.spawn));
   player.pos.set(p.x, 0, p.z); crowd.reset(world); traffic.reset(world);
   npcs = CONFIDANTS.filter(c => c.district === id).map(c => {
     const q = world.findFree(c.at[0], c.at[1], 1), model = makeHuman(c.look); model.position.set(q.x, 0, q.z); scene.add(model);
     const n = { c, x: q.x, z: q.z, model }; n.mark = marker(); model.add(n.mark); return n;
   });
-  applyEnv(true); lastStreet = null;
+  applyEnv(!started); lastStreet = null;
 }
 function marker() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -182,6 +187,7 @@ async function interact() {
 async function passTime(n) {
   const nd = game.s.period + n > 3;
   await ui.fade(async () => { game.advance(n); applyEnv(true); }, nd ? '翌日' : PERIODS[(game.s.period + n) % 4]);
+  endRental();
   const d = game.date(); if (nd) ui.banner(`${d.m}/${d.d}`, `周${d.wd} · ${PERIODS[game.s.period]}`, '新的一天开始了');
 }
 function give(o) {
@@ -200,7 +206,9 @@ async function visit(p) {
     const opts = act.opts.map(o => ({ l: o.l, off: (o.cost || 0) > game.s.money, sub: [o.cost ? `¥${o.cost}` : '', o.earn ? `+¥${o.earn}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }));
     const i = await ui.choose(p.n, kind.zh + (p.e ? ' · ' + p.e : '') + (act.intro ? ' — ' + act.intro : ''), opts);
     if (i < 0) return; const o = act.opts[i];
+    if (o.sp) { give({ cost: o.cost }); const r = await special(o.sp, p); game.save(); if (r === 'leave') return; continue; }
     give(o); let st = o.st ? { ...o.st } : {};
+    if (act.meal && o.cost && !game.s.gourmet.includes(p.n)) { game.s.gourmet.push(p.n); ui.toast(`美食手帐 +1　<b>${p.n}</b>`, true); if (game.s.gourmet.length % 5 === 0) st.charm = (st.charm || 0) + 1; }
     if (o.rnd) { const ks = Object.keys(STATS); st[ks[Math.floor(Math.random() * ks.length)]] = o.rnd; }
     if (o.omikuji) {
       const r = Math.random(), res = r < 0.15 ? ['大吉', 3] : r < 0.45 ? ['中吉', 2] : r < 0.8 ? ['小吉', 1] : ['凶', 0];
@@ -213,23 +221,104 @@ async function visit(p) {
     if (o.time) return;
   }
 }
+// ---------- 交通 ----------
+const transit = new TransitUI(ui, sfx); $('ride').addEventListener('click', () => ui.advance());
+function addMinutes(m) { const r = RANGE[game.s.period]; clock = Math.min(clock + m / 60, r[1] - 0.05); }
+const kmTo = id => { const [a, b] = DISTRICTS[world.id].ll, [c, d] = DISTRICTS[id].ll; return Math.hypot((a - c) * 111, (b - d) * 90.4); };
+function endRental(silent) { if (game.s.rent) { game.s.rent = false; if (!game.s.bike) { player.ride(false); if (!silent) ui.toast('共享单车已归还'); } } }
+function toggleBike() {
+  if (ui.busy || !started) return;
+  if (!game.s.bike && !game.s.rent) { sfx.deny(); ui.toast('没有自行车（自行车店购买 / 共享单车点租借）'); return; }
+  player.ride(!player.riding); sfx.click(); ui.toast(player.riding ? '骑上了自行车　<b>Shift</b> 加速' : '下车推行');
+}
+function hailTaxi() {
+  if (ui.busy || !started || acting) return;
+  if (!world.onRoad(player.pos.x, player.pos.z, 3)) { sfx.deny(); ui.toast('走到马路边才能拦出租车'); return; }
+  acting = true; taxi().finally(() => { acting = false; game.save(); });
+}
+async function taxi() {
+  const ids = Object.keys(DISTRICTS).filter(k => k !== world.id), fare = k => Math.round((500 + kmTo(k) * 420) / 10) * 10;
+  const opts = ids.map(k => ({ l: `去 ${DISTRICTS[k].zh}`, sub: `约 ${kmTo(k).toFixed(1)} km · ¥${fare(k)}`, off: game.s.money < fare(k) }));
+  const i = await ui.choose('TAXI', '东京无线 · 「请问去哪里？」 起步价 ¥500', opts); if (i < 0) return;
+  const id = ids[i]; give({ cost: fare(id) }); endRental(true); player.ride(false); addMinutes(kmTo(id) * 3);
+  await ui.fade(async () => { await enterDistrict(id); snapCamera(); }, `TAXI → ${DISTRICTS[id].ja}`); arrive();
+}
 async function station(p) {
-  const ids = Object.keys(DISTRICTS).filter(k => k !== world.id);
-  const opts = ids.map(k => ({ l: `前往 ${DISTRICTS[k].zh}`, sub: `¥${DISTRICTS[k].fare || 170} · ${DISTRICTS[k].desc}`, off: game.s.money < (DISTRICTS[k].fare || 170) }));
-  opts.push({ l: '回家休息', sub: '直接到次日上午' });
-  const i = await ui.choose(p.n === '地铁入口' ? `${DISTRICTS[world.id].ja}駅 入口` : p.n, '车站 · 要去哪里？', opts);
-  if (i < 0) return;
-  if (i === ids.length) { await passTime(4 - game.s.period); await ui.say('', '在家好好睡了一觉，精神饱满地回到了街上。'); return; }
-  const id = ids[i]; game.s.money -= DISTRICTS[id].fare || 170;
-  await ui.fade(async () => { await enterDistrict(id); snapCamera(); }, `→ ${DISTRICTS[id].ja}`);
-  arrive();
+  const cur = stationFor(p.n, world.id);
+  for (;;) {
+    const v = await transit.open(cur, game, DISTRICTS); if (!v) return;
+    if (v.k === 'suica') { give({ cost: 500 }); game.s.suica = true; sfx.fanfare(); ui.toast('获得 <b>Suica</b>　此后车费 9 折', true); continue; }
+    if (v.k === 'home') { await passTime(4 - game.s.period); await ui.say('', '在家好好睡了一觉，精神饱满地回到了街上。'); return; }
+    give({ cost: v.fare }); endRental(true); player.ride(false);
+    await transit.ride(cur, v.r, sfx); addMinutes(v.r.min);
+    if (v.to.d !== world.id) { await ui.fade(async () => { await enterDistrict(v.to.d, null, v.to.id); snapCamera(); }, `→ ${v.to.id}`); arrive(); }
+    else { const sp = world.pois.find(q => q.kind.act === 'station' && stationFor(q.n, world.id)?.id === v.to.id); if (sp) { const f = world.findFree(sp.x, sp.z); player.pos.set(f.x, 0, f.z); snapCamera(); } ui.banner(v.to.en.toUpperCase(), v.to.id + '駅', DISTRICTS[world.id].zh); }
+    return;
+  }
+}
+// ---------- 金钱玩法 ----------
+const SELL = { figure: 1500, cd: 800, book: 200, flower: 300, omamori: 400 }; for (const k of PLUSH) SELL[k] = 350;
+const pickW = arr => { let t = arr.reduce((a, x) => a + x[1], 0) * Math.random(); for (const x of arr) if ((t -= x[1]) <= 0) return x; return arr[0]; };
+async function special(sp, p) {
+  const s = game.s;
+  if (sp === 'gacha') {
+    const [n] = pickW(GACHA), had = s.gacha[n] || 0; s.gacha[n] = had + 1; sfx.blip();
+    await ui.say('扭蛋', `咔啦咔啦……滚出来的是——【${n}】${had ? '（重复了…）' : '！'}`);
+    if (!had) { ui.toast(`新收藏：<b>${n}</b>　${GACHA.filter(([k]) => s.gacha[k]).length}/${GACHA.length}`, true); if (!s.flags.gachaAll && GACHA.every(([k]) => s.gacha[k])) { s.flags.gachaAll = 1; sfx.fanfare(); give({ money: 5000 }); ui.statUps(game.addStats({ charm: 2, know: 1 })); ui.banner('COMPLETE', '東京名物コンプリート', '集齐了整套扭蛋！'); } }
+  } else if (sp === 'lottery') {
+    const r = Math.random(), w = r < 0.006 ? 30000 : r < 0.05 ? 3000 : r < 0.22 ? 300 : 0;
+    await ui.say('刮刮乐', w ? `刮开……中了 ¥${w.toLocaleString()}！${w >= 3000 ? '店员都吓了一跳。' : ''}` : '刮开……「谢谢惠顾」。');
+    if (w) { sfx.fanfare(); give({ money: w }); }
+  } else if (sp === 'ufo') {
+    const ch = Math.min(0.75, 0.2 + game.lv('dex') * 0.07);
+    for (let tries = 0; tries < 2; tries++) {
+      const i = await ui.choose('UFO CATCHER', tries ? '爪子没抓稳……再调整一次？' : '爪子在箱子上方移动……', [{ l: '就是现在！按下去', sub: `成功率约 ${Math.round(ch * 100)}%（灵巧越高越容易）` }]);
+      if (i < 0) break; if (Math.random() < ch) { const k = PLUSH[Math.floor(Math.random() * PLUSH.length)]; sfx.fanfare(); give({ item: k }); await ui.say('', `夹住了！成功抓到【${ITEMS[k]}】。`); return; }
+      sfx.deny(); if (tries === 0 && Math.random() < 0.5) break;
+    }
+    await ui.say('', '娃娃从爪子上滑落了……'); ui.statUps(game.addStats({ dex: 1 }));
+  } else if (sp === 'sell') {
+    for (;;) {
+      const it = Object.keys(s.items).filter(k => s.items[k] > 0 && SELL[k]), dup = GACHA.filter(([n]) => (s.gacha[n] || 0) > 1);
+      const opts = it.map(k => ({ l: `卖出 ${ITEMS[k]}`, sub: `持有 ${s.items[k]} · ¥${SELL[k]}` })); if (dup.length) opts.push({ l: '卖出重复的扭蛋', sub: `${dup.reduce((a, [n]) => a + s.gacha[n] - 1, 0)} 个 · 每个 ¥120` });
+      if (!opts.length) { await ui.say('店员', '「现在没有可以收购的东西呢。手办、唱片、布偶都可以拿来哦。」'); return; }
+      const i = await ui.choose(p.n, '收购价一览', opts); if (i < 0) return;
+      if (i < it.length) { s.items[it[i]]--; give({ money: SELL[it[i]] }); } else { let m = 0; for (const [n] of dup) { m += (s.gacha[n] - 1) * 120; s.gacha[n] = 1; } give({ money: m }); }
+    }
+  } else if (sp === 'outfit') {
+    const act = p.kind.act, list = Object.entries(OUTFITS).filter(([k, o]) => k !== 'school' && (!o.shop || o.shop === act) && (!o.district || o.district === world.id) || s.outfits.includes(k));
+    for (;;) {
+      const opts = list.map(([k, o]) => ({ l: (s.outfit === k ? '▶ ' : '') + o.zh, sub: s.outfits.includes(k) ? (s.outfit === k ? '穿着中' : '已拥有 · 换上') : `¥${o.price.toLocaleString()} · 魅力↑`, off: !s.outfits.includes(k) && s.money < o.price }));
+      const i = await ui.choose(p.n, '服装 · 买下后可随时在店里换装', opts); if (i < 0) return;
+      const [k, o] = list[i];
+      if (!s.outfits.includes(k)) { give({ cost: o.price }); s.outfits.push(k); sfx.fanfare(); ui.toast(`购入 <b>${o.zh}</b>`, true); if (o.charm) ui.statUps(game.addStats({ charm: o.charm })); }
+      s.outfit = k; await ui.fade(async () => applyOutfit(), '着替え');
+    }
+  } else if (sp === 'buybike') {
+    if (s.bike) { give({ money: 15800 }); await ui.say('店员', '「您已经有一辆了哦。」（退款）'); return; }
+    s.bike = true; sfx.fanfare(); player.ride(true); await ui.say('', '买下了一辆红色买菜车！随时按 B 键上车/下车，Shift 加速。'); return 'leave';
+  } else if (sp === 'rent') {
+    if (s.bike || s.rent) { give({ money: 165 }); await ui.say('', '已经有车可以骑了。'); return; }
+    s.rent = true; player.ride(true); await ui.say('', '租下了一辆共享单车（本时段内有效，坐车时自动归还）。按 B 键上车/下车。'); return 'leave';
+  } else if (sp === 'taxi') { await taxi(); return 'leave'; }
 }
 function arrive() { const D = DISTRICTS[world.id]; ui.banner(D.en, D.ja, D.desc); }
 async function talkConfidant(c) {
   const r = game.rank(c.id), who = `${c.name}（${c.title}）`;
   if (r >= c.ranks.length) { await ui.say(who, '哟，又见面了。今天也在东京闲逛吗？'); return; }
-  const rk = c.ranks[r];
-  if (!game.reqOk(rk.req)) { await ui.say(who, '……现在好像还不是深入聊天的时候。'); await ui.say('', `想加深与${c.name}的关系：${rk.hint}。`); return; }
+  const rk = c.ranks[r], gifts = Object.keys(game.s.items).filter(k => game.s.items[k] > 0);
+  if (gifts.length) {
+    const i = await ui.choose(c.name, `${c.title} · 好感 ${'♥'.repeat(Math.min(5, game.s.aff[c.id] || 0)) || '—'}`, [{ l: '聊天' }, { l: '送礼物', sub: '送喜欢的东西效果更好' }]);
+    if (i < 0) return;
+    if (i === 1) {
+      const j = await ui.choose('送礼物', `要送给${c.name}什么？`, gifts.map(k => ({ l: ITEMS[k], sub: `持有 ${game.s.items[k]}` }))); if (j < 0) return;
+      const k = gifts[j], like = (LIKES[c.id] || []).includes(k); game.s.items[k]--; game.s.aff[c.id] = (game.s.aff[c.id] || 0) + (like ? 2 : 1);
+      await ui.say(who, like ? `诶，${ITEMS[k]}！你怎么知道我喜欢这个？谢谢你！` : `${ITEMS[k]}？……谢谢，我收下了。`);
+      ui.toast(`${c.name} 的好感${like ? '大幅' : ''}上升`, true); ui.statUps(game.addStats({ kind: like ? 2 : 1 })); return;
+    }
+  }
+  if (!game.reqOk(rk.req) && !(rk.req && rk.req.item) && (game.s.aff[c.id] || 0) >= 3) { game.s.aff[c.id] -= 3; await ui.say('', `平时送的礼物起了作用，${c.name}似乎愿意敞开心扉了。`); }
+  else if (!game.reqOk(rk.req)) { await ui.say(who, '……现在好像还不是深入聊天的时候。'); await ui.say('', `想加深与${c.name}的关系：${rk.hint}。`); return; }
   if (rk.req && rk.req.item) { game.s.items[rk.req.item]--; ui.toast(`交出了 <b>${ITEMS[rk.req.item]}</b>`); }
   for (const l of rk.lines) await ui.say(who, l);
   game.s.ranks[c.id] = r + 1; sfx.fanfare(); ui.toast(`${c.arcana} · ${c.name}　RANK <b>${r + 1}</b>${r + 1 >= c.ranks.length ? ' MAX' : ''}`, true);
@@ -317,11 +406,12 @@ function marks() {
 // ---------- 启动 ----------
 async function boot() {
   const has = game.hasSave() && game.load();
-  await enterDistrict(has ? game.s.district : 'shibuya', has && game.s.pos); snapCamera();
+  if (has) { game.s.rent = false; applyOutfit(); }
+  await enterDistrict(has && DISTRICTS[game.s.district] ? game.s.district : 'shibuya', has && game.s.pos); snapCamera();
   $('t-load').textContent = ''; if (has) $('t-cont').classList.remove('hide');
   const go = async fresh => {
     sfx.start();
-    if (fresh) { game.reset(); if (world.id !== 'shibuya') await enterDistrict('shibuya'); else { const p = world.findFree(...DISTRICTS.shibuya.spawn); player.pos.set(p.x, 0, p.z); applyEnv(true); } player.yaw = Math.PI; snapCamera(); }
+    if (fresh) { game.reset(); applyOutfit(); player.ride(false); if (world.id !== 'shibuya') await enterDistrict('shibuya'); else { const p = world.findFree(...DISTRICTS.shibuya.spawn); player.pos.set(p.x, 0, p.z); applyEnv(true); } player.yaw = Math.PI; snapCamera(); }
     sfx.setMusic(game.s.music);
     $('title').classList.add('out'); setTimeout(() => $('title').classList.add('hide'), 560); $('hud').classList.remove('hide'); if (isTouch) $('touch').classList.remove('hide');
     started = true; arrive();
@@ -337,5 +427,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { game, player, get world() { return world; }, enterDistrict, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
+window.__game = { game, player, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });
