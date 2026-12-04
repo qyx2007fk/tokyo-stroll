@@ -427,5 +427,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { game, player, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
+window.__game = { game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });
