@@ -19,8 +19,9 @@ function merge(parts) {
   return o;
 }
 const DIM = { hip: 0.93, thigh: 0.45, shin: 0.43, sh: 1.43, shx: 0.215, uarm: 0.29, farm: 0.27, head: 1.64 };
-const chestGeo = () => new THREE.CylinderGeometry(0.2, 0.155, 0.5, 14).scale(1, 1, 0.64).translate(0, 0.27, 0);
-const pelvisGeo = () => new THREE.CylinderGeometry(0.158, 0.17, 0.2, 14).scale(1, 1, 0.66).translate(0, -0.04, 0);
+const capL = (r, len) => new THREE.CapsuleGeometry(r, Math.max(0.01, len - r * 2), 2, 6).translate(0, -len / 2, 0);
+const chestGeo = (n = 14) => new THREE.CylinderGeometry(0.2, 0.155, 0.5, n).scale(1, 1, 0.64).translate(0, 0.27, 0);
+const pelvisGeo = (n = 14) => new THREE.CylinderGeometry(0.158, 0.17, 0.2, n).scale(1, 1, 0.66).translate(0, -0.04, 0);
 const footGeo = () => new THREE.BoxGeometry(0.105, 0.075, 0.27).translate(0, -DIM.shin - 0.035, 0.06);
 
 // 可复用的人形（主角与协助人）：带肩/肘/髋/膝关节
@@ -59,7 +60,7 @@ export function makeHuman(o = {}) {
   for (let i = -2; i <= 2; i++) tuft(i * 0.05, 0.07 - Math.abs(i) * 0.008, 0.115, Math.PI - 0.5, i * 0.22, 0.95);
   if (c.long) { part(new THREE.CapsuleGeometry(0.105, 0.3, 4, 10).scale(1.2, 1, 0.55), mHair, 0, -0.17, -0.095, head); for (const s of [-1, 1]) part(new THREE.CapsuleGeometry(0.03, 0.2, 3, 6), mHair, s * 0.125, -0.12, 0.03, head); }
   else for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, r = 0.105; tuft(Math.cos(a) * r, 0.105, Math.sin(a) * r - 0.02, Math.sin(a) * 1.0, -Math.cos(a) * 1.0, 1.05); }
-  if (c.glasses) { const gm = toon(0x111111); for (const s of [-1, 1]) part(new THREE.TorusGeometry(0.034, 0.006, 6, 16), gm, s * 0.048, 0.004, 0.124, head).castShadow = false; part(new THREE.BoxGeometry(0.03, 0.006, 0.006), gm, 0, 0.008, 0.126, head); }
+  if (c.glasses) { const gm = toon(0x111111); for (const s of [-1, 1]) part(new THREE.TorusGeometry(0.036, 0.0035, 5, 16), gm, s * 0.048, 0.004, 0.124, head).castShadow = false; part(new THREE.BoxGeometry(0.03, 0.006, 0.006), gm, 0, 0.008, 0.126, head); }
   if (c.hat) { const hm = toon(c.hat); part(new THREE.CylinderGeometry(0.135, 0.145, 0.1, 16), hm, 0, 0.125, -0.005, head); part(new THREE.CylinderGeometry(0.2, 0.2, 0.014, 18), hm, 0, 0.08, 0.02, head); }
   // 四肢
   const arm = s => {
@@ -78,7 +79,6 @@ export function makeHuman(o = {}) {
   if (c.bag) {
     const bm = toon(0x5a3a22), bag = grp(-0.27, -0.02, -0.03, hips);
     part(new THREE.BoxGeometry(0.11, 0.27, 0.4), bm, 0, 0, 0, bag); part(new THREE.BoxGeometry(0.115, 0.1, 0.41), toon(0x3d2716), 0, 0.09, 0, bag);
-    const strap = part(new THREE.BoxGeometry(0.03, 0.72, 0.03), bm, 0.19, 0.42, 0.02, bag); strap.rotation.z = 0.62;
     const cat = grp(0, 0.2, 0.09, bag), cm = toon(0x111114);
     part(new THREE.SphereGeometry(0.078, 12, 10), cm, 0, 0, 0, cat);
     for (const s of [-1, 1]) { part(new THREE.ConeGeometry(0.03, 0.07, 4), cm, 0, 0.085, s * 0.042, cat); part(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0x66ccff }), -0.066, 0.012, s * 0.03, cat); }
@@ -183,18 +183,18 @@ export class Crowd {
     const mat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRAD, vertexColors: true });
     const mk = geo => { const m = new THREE.InstancedMesh(geo, mat, N); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
     const hy = DIM.head, K = 0x1c1c22;
-    this.top = mk(merge([[chestGeo().translate(0, DIM.hip + 0.05, 0)], [new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 0.64).translate(0, DIM.hip + 0.57, 0)]]));
-    this.pelvis = mk(merge([[pelvisGeo().translate(0, DIM.hip, 0)]]));
+    this.top = mk(merge([[chestGeo(8).translate(0, DIM.hip + 0.05, 0)], [new THREE.SphereGeometry(0.2, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 0.64).translate(0, DIM.hip + 0.57, 0)]]));
+    this.pelvis = mk(merge([[pelvisGeo(8).translate(0, DIM.hip, 0)]]));
     this.skirt = mk(merge([[new THREE.CylinderGeometry(0.17, 0.27, 0.36, 12).scale(1, 1, 0.8).translate(0, DIM.hip - 0.17, 0)]]));
-    this.head = mk(merge([[new THREE.SphereGeometry(0.125, 12, 10).scale(0.94, 1.12, 1).translate(0, hy, 0)], [new THREE.CylinderGeometry(0.048, 0.055, 0.12, 8).translate(0, hy - 0.15, 0)],
-      [new THREE.SphereGeometry(0.016, 6, 4).scale(1, 1.1, 0.4).translate(-0.047, hy + 0.004, 0.118), K], [new THREE.SphereGeometry(0.016, 6, 4).scale(1, 1.1, 0.4).translate(0.047, hy + 0.004, 0.118), K]]));
-    const capG = () => new THREE.SphereGeometry(0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.1, 1.06).translate(0, hy + 0.012, -0.01), backG = () => new THREE.SphereGeometry(0.136, 10, 8).scale(1, 1.05, 0.8).translate(0, hy, -0.045);
+    this.head = mk(merge([[new THREE.SphereGeometry(0.125, 9, 7).scale(0.94, 1.12, 1).translate(0, hy, 0)], [new THREE.CylinderGeometry(0.048, 0.055, 0.12, 8).translate(0, hy - 0.15, 0)],
+      [new THREE.SphereGeometry(0.016, 4, 3).scale(1, 1.1, 0.4).translate(-0.047, hy + 0.004, 0.118), K], [new THREE.SphereGeometry(0.016, 4, 3).scale(1, 1.1, 0.4).translate(0.047, hy + 0.004, 0.118), K]]));
+    const capG = () => new THREE.SphereGeometry(0.14, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.1, 1.06).translate(0, hy + 0.012, -0.01), backG = () => new THREE.SphereGeometry(0.136, 8, 6).scale(1, 1.05, 0.8).translate(0, hy, -0.045);
     this.hairS = mk(merge([[capG()], [backG()], [new THREE.BoxGeometry(0.2, 0.05, 0.04).translate(0, hy + 0.075, 0.115)]]));
-    this.hairL = mk(merge([[capG()], [backG()], [new THREE.BoxGeometry(0.2, 0.05, 0.04).translate(0, hy + 0.075, 0.115)], [new THREE.CapsuleGeometry(0.105, 0.3, 3, 8).scale(1.2, 1, 0.55).translate(0, hy - 0.17, -0.095)]]));
+    this.hairL = mk(merge([[capG()], [backG()], [new THREE.BoxGeometry(0.2, 0.05, 0.04).translate(0, hy + 0.075, 0.115)], [new THREE.CapsuleGeometry(0.105, 0.3, 2, 6).scale(1.2, 1, 0.55).translate(0, hy - 0.17, -0.095)]]));
     this.cap = mk(merge([[new THREE.CylinderGeometry(0.135, 0.145, 0.1, 12).translate(0, hy + 0.125, -0.005)], [new THREE.BoxGeometry(0.2, 0.014, 0.16).translate(0, hy + 0.085, 0.14)]]));
     this.bagM = mk(merge([[new THREE.BoxGeometry(0.3, 0.38, 0.14).translate(0, DIM.hip + 0.33, -0.2)]]));
-    const thigh = () => merge([[cap(0.082, DIM.thigh + 0.05).translate(0, 0.03, 0)]]), shin = () => merge([[cap(0.066, DIM.shin + 0.02).translate(0, 0.03, 0)], [footGeo(), 0x2a2a2e]]);
-    const ua = () => merge([[new THREE.SphereGeometry(0.068, 8, 6)], [cap(0.056, DIM.uarm + 0.03).translate(0, 0.02, 0)]]), fa = () => merge([[cap(0.049, DIM.farm + 0.02).translate(0, 0.02, 0)], [new THREE.SphereGeometry(0.047, 8, 6).scale(0.8, 1.25, 1).translate(0, -DIM.farm - 0.04, 0)]]);
+    const thigh = () => merge([[capL(0.082, DIM.thigh + 0.05).translate(0, 0.03, 0)]]), shin = () => merge([[capL(0.066, DIM.shin + 0.02).translate(0, 0.03, 0)], [footGeo(), 0x2a2a2e]]);
+    const ua = () => merge([[new THREE.SphereGeometry(0.068, 6, 4)], [capL(0.056, DIM.uarm + 0.03).translate(0, 0.02, 0)]]), fa = () => merge([[capL(0.049, DIM.farm + 0.02).translate(0, 0.02, 0)], [new THREE.SphereGeometry(0.047, 6, 4).scale(0.8, 1.25, 1).translate(0, -DIM.farm - 0.04, 0)]]);
     this.thigh = [mk(thigh()), mk(thigh())]; this.shin = [mk(shin()), mk(shin())]; this.ua = [mk(ua()), mk(ua())]; this.fa = [mk(fa()), mk(fa())];
     this.all = [this.top, this.pelvis, this.skirt, this.head, this.hairS, this.hairL, this.cap, this.bagM, ...this.thigh, ...this.shin, ...this.ua, ...this.fa];
     this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.R = new THREE.Matrix4(); this.O = new THREE.Matrix4(); this.O2 = new THREE.Matrix4(); this.Z = new THREE.Matrix4().makeScale(0, 0, 0); this.col = new THREE.Color(); this.sv = new THREE.Vector3();

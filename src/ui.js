@@ -10,18 +10,23 @@ export class UI {
     this.mini = $('mini').getContext('2d');
   }
   get busy() { return this.modal > 0 || this.pauseOpen; }
-  show(id, on) { $(id).classList.toggle('hide', !on); }
+  // 带入场/退场动画的显隐（P5 式硬切）
+  show(id, on, outMs = 190) {
+    const el = $(id); this._ht = this._ht || {}; clearTimeout(this._ht[id]);
+    if (on) { const was = !el.classList.contains('hide') && !el.classList.contains('out'); el.classList.remove('hide', 'out'); if (!was) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); } return was; }
+    if (el.classList.contains('hide')) return; el.classList.remove('in'); el.classList.add('out'); this._ht[id] = setTimeout(() => { el.classList.add('hide'); el.classList.remove('out'); }, outMs);
+  }
 
   // ----- 对话 -----
   say(who, text) {
     return new Promise(res => {
-      this.modal++; this.show('dialog', true); $('dlg-name').textContent = who || ''; const el = $('dlg-text'); el.textContent = '';
+      this.modal++; clearTimeout(this._dt); const nm = $('dlg-name'), same = this.show('dialog', true) && nm.textContent === (who || ''); nm.textContent = who || ''; if (!same) { nm.classList.remove('slap'); void nm.offsetWidth; nm.classList.add('slap'); } const el = $('dlg-text'); el.textContent = '';
       let i = 0; const full = text;
       const tick = () => { if (i < full.length) { i = Math.min(full.length, i + 2); el.textContent = full.slice(0, i); if (i % 6 < 2) this.sfx.blip(); } };
       const timer = setInterval(tick, 24);
       this._adv = () => {
         if (i < full.length) { i = full.length; el.textContent = full; return; }
-        clearInterval(timer); this._adv = null; this.show('dialog', false); this.modal--; this.sfx.click(); res();
+        clearInterval(timer); this._adv = null; this._dt = setTimeout(() => this.show('dialog', false), 70); this.modal--; this.sfx.click(); res();
       };
     });
   }
@@ -35,7 +40,7 @@ export class UI {
       const all = opts.map((o, i) => ({ ...o, i })); if (cancel) all.push({ l: cancel, i: -1 });
       const done = i => { this._menu = null; this.show('menu', false); this.modal--; this.sfx.click(); res(i); };
       const els = all.map((o, k) => {
-        const d = document.createElement('div'); d.className = 'mi' + (o.off ? ' off' : '');
+        const d = document.createElement('div'); d.className = 'mi' + (o.off ? ' off' : ''); d.style.setProperty('--i', k);
         d.innerHTML = `<span><i>${k + 1}</i>${esc(o.l)}</span>` + (o.sub ? `<small>${esc(o.sub)}</small>` : '');
         d.addEventListener('click', e => { e.stopPropagation(); if (!o.off) done(o.i); else this.sfx.deny(); });
         d.addEventListener('mouseenter', () => { sel = k; paint(); });
@@ -60,12 +65,15 @@ export class UI {
   toast(html, gold) { const d = document.createElement('div'); d.innerHTML = html; if (gold) d.className = 'gold'; $('toasts').appendChild(d); setTimeout(() => d.remove(), 3600); }
   statUps(ups) { for (const u of ups) { this.toast(`♪ ${STATS[u.k]} <b>+${u.n}</b>`); if (u.up) { this.toast(`${STATS[u.k]} 等级提升！`, true); this.sfx.fanfare(); } } if (ups.length) this.sfx.up(); }
   banner(en, zh, sub) { const b = $('banner'); $('bn-en').textContent = en; $('bn-zh').textContent = zh; $('bn-sub').textContent = sub || ''; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
-  async fade(fn, text = '') { const f = $('fade'); f.textContent = text; this.modal++; f.classList.add('on'); await new Promise(r => setTimeout(r, 500)); try { await fn(); } finally { await new Promise(r => setTimeout(r, text ? 900 : 150)); f.classList.remove('on'); this.modal--; } }
+  async fade(fn, text = '') {
+    const f = $('fade'), t = $('fade-t'), wait = ms => new Promise(r => setTimeout(r, ms)); t.textContent = text; this.modal++; f.classList.remove('off'); void f.offsetWidth; f.classList.add('on'); this.sfx.swish?.();
+    await wait(560); try { await fn(); } finally { await wait(text ? 800 : 150); f.classList.remove('on'); f.classList.add('off'); this.sfx.swish?.(); await wait(430); f.classList.remove('off'); this.modal--; }
+  }
   prompt(key, text, sub) { const p = $('prompt'); if (!text) { p.classList.add('hide'); this._pt = null; return; } const k = text + sub; if (this._pt !== k) { this._pt = k; p.innerHTML = `<kbd>${key}</kbd>${esc(text)}` + (sub ? `<small>${esc(sub)}</small>` : ''); } p.classList.remove('hide'); }
-  hud(game, street) {
-    const d = game.date(), k = `${d.m}/${d.d}${d.wd}${game.s.period}${game.s.money}${game.s.district}${street}`;
+  hud(game, street, clk = '') {
+    const d = game.date(), k = `${d.m}/${d.d}${d.wd}${game.s.period}${game.s.money}${game.s.district}${street}${clk}`;
     if (k === this._hk) return; this._hk = k;
-    $('d-md').textContent = `${d.m}/${d.d}`; $('d-wd').textContent = d.wd; $('d-per').textContent = PERIODS[game.s.period];
+    $('d-md').textContent = `${d.m}/${d.d}`; $('d-wd').textContent = d.wd; $('d-per').textContent = PERIODS[game.s.period] + ' ' + clk;
     $('money').textContent = '¥ ' + game.s.money.toLocaleString(); $('loc-d').textContent = DISTRICTS[game.s.district].ja; $('loc-s').textContent = street || '';
   }
   bubble(text, getPos) { const d = document.createElement('div'); d.textContent = text; $('bubbles').appendChild(d); this.bubbles.push({ d, getPos, t: 4.2 }); }
@@ -92,11 +100,13 @@ export class UI {
   }
 
   // ----- 暂停菜单 -----
-  openPause(ctx, tab = 0) { this.ctx = ctx; this.pauseOpen = true; this.show('pause', true); this.sfx.click(); this.tab(tab); }
-  closePause() { if (!this.pauseOpen) return; this.pauseOpen = false; this.show('pause', false); this.sfx.click(); }
+  openPause(ctx, tab = 0) { this.ctx = ctx; this.pauseOpen = true; this.show('pause', true); this.sfx.swish?.(); this.tab(tab); }
+  closePause() { if (!this.pauseOpen) return; this.pauseOpen = false; this.show('pause', false, 300); this.sfx.click(); }
   tab(t) {
     const names = ['状态', '协助人', '东京手帐', '地图', '系统'], tabs = $('pz-tabs'), body = $('pz-body'), { game, world, player } = this.ctx;
-    tabs.innerHTML = ''; names.forEach((n, i) => { const d = document.createElement('div'); d.textContent = n; if (i === t) d.className = 'on'; d.onclick = () => { this.sfx.blip(); this.tab(i); }; tabs.appendChild(d); });
+    const cut = this._tab !== undefined && this._tab !== t && tabs.children.length; this._tab = t; if (cut) { const sl = $('pz-slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
+    body.classList.remove('cut'); void body.offsetWidth; body.classList.add('cut');
+    tabs.innerHTML = ''; names.forEach((n, i) => { const d = document.createElement('div'); d.textContent = n; d.style.setProperty('--i', i); if (cut) d.style.animation = 'none'; if (i === t) d.className = 'on'; d.onclick = () => { this.sfx.blip(); this.tab(i); }; tabs.appendChild(d); });
     const d = game.date(); let h = '';
     if (t === 0) {
       h = `<h2>${d.m}月${d.d}日 周${d.wd} · ${PERIODS[game.s.period]}　¥${game.s.money.toLocaleString()}</h2>`;

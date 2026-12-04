@@ -37,6 +37,7 @@ export class Sfx {
   now() { return this.ctx ? this.ctx.currentTime : 0; }
   blip() { this.tone(880, this.now(), 0.04, 'square', 0.03); }
   click() { this.tone(520, this.now(), 0.07, 'square', 0.06); this.tone(1040, this.now() + 0.04, 0.08, 'square', 0.05); }
+  swish() { if (!this.ctx) return; const t = this.now(), s = this.ctx.createBufferSource(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter(); s.buffer = this.noise; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(5000, t + 0.18); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); s.connect(f); f.connect(g); g.connect(this.out); s.start(t); s.stop(t + 0.2); }
   deny() { this.tone(160, this.now(), 0.18, 'sawtooth', 0.08); }
   up() { [660, 880, 1320].forEach((f, i) => this.tone(f, this.now() + i * 0.07, 0.18, 'triangle', 0.12)); }
   fanfare() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, this.now() + i * 0.09, 0.35, 'square', 0.07)); }

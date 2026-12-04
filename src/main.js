@@ -10,37 +10,82 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 if (isTouch) document.body.classList.add('touch');
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
-renderer.shadowMap.enabled = !isTouch; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc8ea, 140, 560);
-const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 1500);
+const GFX = new URLSearchParams(location.search).get('gfx');
+let pixelRatio = GFX === 'low' ? 0.4 : Math.min(devicePixelRatio, isTouch ? 1.5 : 2), fpsT = 0, fpsN = 0;
+renderer.setPixelRatio(pixelRatio);
+renderer.shadowMap.enabled = !isTouch && GFX !== 'low'; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc8ea, 120, 620);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.2, 1500);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x777788, 1); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 500 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 500 }); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.35; sun.shadow.radius = 2.5;
 scene.add(sun, sun.target);
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 12), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() } },
-  vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying float h; void main(){ gl_FragColor = vec4(mix(bot, top, smoothstep(-0.05, 0.6, h)), 1.0); }' }));
+// 玩家附近的路灯实时光源（夜晚）
+const lampLights = isTouch ? [] : [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffd9a0, 0, 26, 1.6); scene.add(l); return l; });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: new THREE.Vector3(0, 1, 0) }, night: { value: 0 }, time: { value: 0 }, cloud: { value: new THREE.Color() } },
+  vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `uniform vec3 top, bot, sunCol, sunDir, moonDir, cloud; uniform float night, time; varying vec3 d;
+    float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<5;i++){ s += a*ns(p); p = p*2.03+7.1; a *= 0.5; } return s; }
+    void main(){ vec3 n = normalize(d); float h = n.y;
+      vec3 c = mix(bot, top, smoothstep(-0.05, 0.55, h));
+      float sd = max(dot(n, sunDir), 0.0);
+      c += sunCol * (pow(sd, 6.0) * 0.22 + pow(sd, 60.0) * 0.5) * (1.0 - night);
+      c += sunCol * smoothstep(0.9993, 0.9996, sd) * 3.0 * (1.0 - night);
+      float md = max(dot(n, moonDir), 0.0); c += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9990, 0.9993, md) * 1.6 + pow(md, 200.0) * 0.25) * night;
+      vec3 g = floor(n * 190.0); float st = step(0.9965, fract(sin(dot(g, vec3(12.98, 78.23, 37.71))) * 43758.5)); c += vec3(st) * night * smoothstep(0.05, 0.4, h) * 0.9;
+      if (h > 0.0) { vec2 uv = n.xz / (h + 0.12) * 1.3 + vec2(time * 0.006, time * 0.002); float cl = smoothstep(0.5, 0.82, fbm(uv)) * smoothstep(0.0, 0.2, h);
+        c = mix(c, cloud + sunCol * pow(sd, 8.0) * 0.35 * (1.0 - night), cl * 0.85); }
+      gl_FragColor = vec4(c, 1.0); }` }));
 sky.renderOrder = -100; scene.add(sky);
-const ENV = [
-  { top: 0x4f9be0, bot: 0xbfe0f5, sun: 0xfff6e6, si: 1.7, dir: [0.5, 0.75, 0.35], hi: 1.05, hg: 0x8a8a90, n: 0 },
-  { top: 0x3f8fe0, bot: 0xb6dcf5, sun: 0xffffff, si: 1.8, dir: [-0.35, 0.85, 0.3], hi: 1.1, hg: 0x8a8a90, n: 0 },
-  { top: 0x5a4a9a, bot: 0xff9a5a, sun: 0xff9a55, si: 1.3, dir: [-0.8, 0.3, 0.2], hi: 0.75, hg: 0x6a5060, n: 0.55 },
-  { top: 0x070a22, bot: 0x2a2450, sun: 0x8fa6ff, si: 0.28, dir: [0.4, 0.8, -0.3], hi: 0.55, hg: 0x3a2a55, n: 1 },
+// 时间轴关键帧（小时）：天空、太阳、环境光、夜晚程度
+const KEYS = [
+  { h: 0, top: 0x050818, bot: 0x1c1a3c, sun: 0x8fa6ff, si: 0.35, hi: 0.5, hc: 0x8c93ff, hg: 0x2e2548, cl: 0x24243e, n: 1 },
+  { h: 5, top: 0x0a1030, bot: 0x3a2f55, sun: 0x8fa6ff, si: 0.3, hi: 0.5, hc: 0x9aa0ff, hg: 0x35284a, cl: 0x33304e, n: 1 },
+  { h: 6.3, top: 0x4a6fb5, bot: 0xffb37a, sun: 0xffa060, si: 1.1, hi: 0.7, hc: 0xffe6d6, hg: 0x6a5a66, cl: 0xffc9a8, n: 0.45 },
+  { h: 8, top: 0x4f9be0, bot: 0xc6e3f5, sun: 0xfff1dc, si: 2.3, hi: 1.0, hc: 0xffffff, hg: 0x86868c, cl: 0xffffff, n: 0 },
+  { h: 12.5, top: 0x2f83dc, bot: 0xb2d9f5, sun: 0xffffff, si: 2.7, hi: 1.1, hc: 0xffffff, hg: 0x8a8a90, cl: 0xffffff, n: 0 },
+  { h: 16, top: 0x4a8fd6, bot: 0xd8e2e8, sun: 0xffe9c4, si: 2.4, hi: 1.0, hc: 0xfff6ea, hg: 0x8a847e, cl: 0xfff4e2, n: 0 },
+  { h: 17.6, top: 0x5a5fae, bot: 0xffa25e, sun: 0xff9448, si: 1.9, hi: 0.75, hc: 0xffd9c2, hg: 0x6a5060, cl: 0xffb48a, n: 0.4 },
+  { h: 18.6, top: 0x2b2f6e, bot: 0xe0705a, sun: 0xff6a3a, si: 0.9, hi: 0.6, hc: 0xc9b4e6, hg: 0x4a3a5c, cl: 0x8a5a78, n: 0.8 },
+  { h: 19.6, top: 0x0a1030, bot: 0x3c2f66, sun: 0x8fa6ff, si: 0.3, hi: 0.52, hc: 0x9aa0ff, hg: 0x35284a, cl: 0x2c2a4a, n: 1 },
+  { h: 24, top: 0x050818, bot: 0x1c1a3c, sun: 0x8fa6ff, si: 0.35, hi: 0.5, hc: 0x8c93ff, hg: 0x2e2548, cl: 0x24243e, n: 1 },
 ];
-function applyEnv() {
-  const e = ENV[game.s.period]; sky.material.uniforms.top.value.setHex(e.top); sky.material.uniforms.bot.value.setHex(e.bot);
-  scene.fog.color.setHex(e.bot); sun.color.setHex(e.sun); sun.intensity = e.si; sunDir.set(...e.dir).normalize();
-  hemi.intensity = e.hi; hemi.color.setHex(e.n > 0.9 ? 0x8c93ff : 0xffffff); hemi.groundColor.setHex(e.hg);
-  if (world) world.setNight(e.n);
+const RANGE = [[8.5, 12], [12.5, 16.6], [17.2, 19], [19.8, 23.6]];
+const ca = new THREE.Color(), cb = new THREE.Color(), sunDir = new THREE.Vector3(0.5, 0.75, 0.35), sunV = new THREE.Vector3(), moonV = new THREE.Vector3();
+let clock = 13, clockGoal = null, nightK = 0;
+const mixHex = (a, b, t, out) => out.copy(ca.setHex(a)).lerp(cb.setHex(b), t);
+function applyEnv(snap) { const r = RANGE[game.s.period]; if (snap || clock < r[0] || clock > r[1]) clockGoal = r[0] + (clock > r[0] ? 24 : 0); if (snap) { clock = r[0]; clockGoal = null; } updateEnv(0); }
+function clockText() { const h = clock % 24, m = Math.floor(h % 1 * 60); return `${String(Math.floor(h)).padStart(2, '0')}:${String(m - m % 5).padStart(2, '0')}`; }
+function updateEnv(dt) {
+  if (clockGoal !== null) { clock += Math.max(0.6, (clockGoal - clock) * 2.2) * dt; if (clock >= clockGoal) { clock = clockGoal % 24; clockGoal = null; } }
+  else clock = Math.min(RANGE[game.s.period][1], clock + dt / 75);
+  const h = clock % 24; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].h <= h) i++;
+  const a = KEYS[i], b = KEYS[i + 1], t = (h - a.h) / (b.h - a.h), L = (k) => a[k] + (b[k] - a[k]) * t, U = sky.material.uniforms;
+  mixHex(a.top, b.top, t, U.top.value); mixHex(a.bot, b.bot, t, U.bot.value); mixHex(a.cl, b.cl, t, U.cloud.value); mixHex(a.sun, b.sun, t, sun.color); U.sunCol.value.copy(sun.color);
+  scene.fog.color.copy(U.bot.value); mixHex(a.hc, b.hc, t, hemi.color); mixHex(a.hg, b.hg, t, hemi.groundColor); hemi.intensity = L('hi') * 1.15;
+  const sa = (h - 5.8) / 12.6 * Math.PI, ma = ((h + 24 - 18.4) % 24) / 11.6 * Math.PI;
+  sunV.set(Math.cos(sa) * 0.85, Math.sin(sa), 0.42).normalize(); moonV.set(Math.cos(ma) * 0.6, Math.max(0.25, Math.sin(ma)) , -0.5).normalize();
+  const day = sunV.y > 0.04; sunDir.copy(day ? sunV : moonV); if (sunDir.y < 0.16) { sunDir.y = 0.16; sunDir.normalize(); }
+  sun.intensity = L('si') * (day ? Math.min(1, (sunV.y - 0.04) / 0.12) : Math.min(1, (0.04 - sunV.y) / 0.2));
+  U.sunDir.value.copy(sunV); U.moonDir.value.copy(moonV); nightK = L('n'); U.night.value = Math.max(0, Math.min(1, (nightK - 0.5) * 2)); U.time.value = time;
+  renderer.toneMappingExposure = 1.05 + nightK * 0.25;
+  if (world) world.setNight(nightK); traffic.setNight(nightK);
+  if (world && lampLights.length) {
+    const k = Math.max(0, (nightK - 0.3) / 0.7);
+    if (k > 0) { const near = world.lampsNear(player.pos.x, player.pos.z, lampLights.length); lampLights.forEach((l, j) => { const p = near[j]; l.visible = !!p; if (p) { l.position.set(p.x + p.tx * 1.15, 4.7, p.z + p.tz * 1.15); l.intensity = 38 * k; } }); }
+    else for (const l of lampLights) l.visible = false;
+  }
 }
-const sunDir = new THREE.Vector3(0.5, 0.75, 0.35);
 
 const sfx = new Sfx(), ui = new UI(sfx), game = new Game();
 const player = new Player(); scene.add(player.model);
 const crowd = new Crowd(scene, isTouch ? 80 : 150), traffic = new Traffic(scene, isTouch ? 18 : 34);
-let world = null, started = false, npcs = [], camYaw = Math.PI, camPitch = 0.22, camDist = 5.4, time = 0;
+let world = null, started = false, npcs = [], camYaw = Math.PI, camPitch = 0.15, camDist = 3.6, time = 0, fovK = 0;
 
 // ---------- 输入 ----------
 const keys = new Set(), input = { mx: 0, mz: 0, run: false, jump: false };
@@ -62,7 +107,7 @@ canvas.addEventListener('click', () => { if (!started) return; if (ui.busy) { ui
 let drag = false;
 canvas.addEventListener('mousedown', () => drag = true); addEventListener('mouseup', () => drag = false);
 addEventListener('mousemove', e => { if (!started || ui.pauseOpen) return; if (document.pointerLockElement === canvas || drag) { camYaw -= e.movementX * 0.0026; camPitch = Math.max(-0.3, Math.min(1.25, camPitch + e.movementY * 0.002)); } });
-addEventListener('wheel', e => { camDist = Math.max(2.5, Math.min(14, camDist + Math.sign(e.deltaY) * 0.6)); }, { passive: true });
+addEventListener('wheel', e => { camDist = Math.max(1.8, Math.min(12, camDist + Math.sign(e.deltaY) * 0.6)); }, { passive: true });
 addEventListener('contextmenu', e => e.preventDefault());
 // 触屏
 if (isTouch) {
@@ -107,7 +152,7 @@ async function enterDistrict(id, pos) {
     const q = world.findFree(c.at[0], c.at[1], 1), model = makeHuman(c.look); model.position.set(q.x, 0, q.z); scene.add(model);
     const n = { c, x: q.x, z: q.z, model }; n.mark = marker(); model.add(n.mark); return n;
   });
-  applyEnv(); lastStreet = null;
+  applyEnv(true); lastStreet = null;
 }
 function marker() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -136,7 +181,7 @@ async function interact() {
 }
 async function passTime(n) {
   const nd = game.s.period + n > 3;
-  await ui.fade(async () => { game.advance(n); applyEnv(); }, nd ? '翌日' : '……');
+  await ui.fade(async () => { game.advance(n); applyEnv(true); }, nd ? '翌日' : PERIODS[(game.s.period + n) % 4]);
   const d = game.date(); if (nd) ui.banner(`${d.m}/${d.d}`, `周${d.wd} · ${PERIODS[game.s.period]}`, '新的一天开始了');
 }
 function give(o) {
@@ -203,15 +248,17 @@ function openPause(tab) {
 }
 
 // ---------- 主循环 ----------
-const tmp = new THREE.Vector3(), camPos = new THREE.Vector3(), look3 = new THREE.Vector3();
+const tmp = new THREE.Vector3(), camPos = new THREE.Vector3(), look3 = new THREE.Vector3(), look4 = new THREE.Vector3();
 let lmT = 0, chatT = 4, stepAcc = 0, lastStreet = null, saveT = 0, streetT = 0;
 function cameraGoal(out) {
   const cp = Math.cos(camPitch), dx = Math.sin(camYaw) * cp, dy = Math.sin(camPitch), dz = Math.cos(camYaw) * cp;
-  const tx = player.pos.x, ty = player.pos.y + 1.55, tz = player.pos.z; let d = camDist;
-  for (let s = 0.5; s <= camDist; s += 0.35) { const b = world.buildingAt(tx + dx * s, tz + dz * s); if (b && ty + dy * s < b.h) { d = Math.max(0.6, s - 0.45); break; } }
-  out.set(tx + dx * d, Math.max(0.25, ty + dy * d), tz + dz * d);
+  // 越肩视角：视点略偏右，拉远时回到正中
+  const sh = 0.42 * Math.max(0, Math.min(1, (6 - camDist) / 3)), rx = Math.cos(camYaw) * sh, rz = -Math.sin(camYaw) * sh;
+  const tx = player.pos.x + rx, ty = player.pos.y + 1.5, tz = player.pos.z + rz; let d = camDist + fovK * 0.5;
+  for (let s = 0.4; s <= d; s += 0.25) { const b = world.buildingAt(tx + dx * s, tz + dz * s); if (b && ty + dy * s < b.h) { d = Math.max(0.5, s - 0.4); break; } }
+  out.set(tx + dx * d, Math.max(0.25, ty + dy * d), tz + dz * d); look3.set(tx, ty - 0.05, tz);
 }
-function snapCamera() { camYaw = player.yaw + Math.PI; cameraGoal(camPos); camera.position.copy(camPos); }
+function snapCamera() { camYaw = player.yaw + Math.PI; cameraGoal(camPos); camera.position.copy(camPos); look4.copy(look3); }
 function project(v) { tmp.copy(v).project(camera); if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) return null; return { x: (tmp.x + 1) / 2 * innerWidth, y: (1 - tmp.y) / 2 * innerHeight }; }
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
@@ -220,16 +267,19 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
   if (!world) return;
+  // 动态分辨率：帧率过低时自动降低渲染分辨率，再不够则关闭阴影
+  fpsT += dt; fpsN++;
+  if (fpsT > 2.5 && !GFX) { const fps = fpsN / fpsT; fpsT = fpsN = 0; if (fps < 27 && document.hasFocus()) { if (pixelRatio > 0.7) { pixelRatio = Math.max(0.7, pixelRatio * 0.82); renderer.setPixelRatio(pixelRatio); resize(); } else if (renderer.shadowMap.enabled && fps < 20) { renderer.shadowMap.enabled = false; sun.castShadow = false; } } }
   const busy = ui.busy || !started;
   if (!busy) {
     readInput(); const before = player.walked; player.update(dt, input, camYaw, world);
     const moved = player.walked - before; game.s.steps += moved; stepAcc += moved; if (stepAcc > (player.speed > 4.5 ? 1.9 : 1.25) && player.pos.y === 0) { stepAcc = 0; sfx.step(); }
-  } else { player.speed = 0; player.model.position.copy(player.pos); }
-  animateHuman(player.model, player.speed, dt, time);
+  } else { player.speed = 0; player.pos.y = 0; player.model.position.copy(player.pos); player.model.rotation.y = player.yaw; Object.assign(player.st, { y: 0, vy: 0, turn: 0, landed: 0 }); }
+  animateHuman(player.model, player.speed, dt, time, player.st); updateEnv(dt);
+  fovK += ((player.speed > 4.5 ? 1 : 0) - fovK) * Math.min(1, dt * 3); if (Math.abs(camera.fov - (55 + fovK * 7)) > 0.01) { camera.fov = 55 + fovK * 7; camera.updateProjectionMatrix(); }
   if (!started) camYaw += dt * 0.08;
-  cameraGoal(camPos); camera.position.lerp(camPos, 1 - Math.exp(-dt * 14));
-  look3.set(player.pos.x, player.pos.y + 1.5, player.pos.z); camera.lookAt(look3);
-  sun.target.position.copy(player.pos); sun.position.copy(player.pos).addScaledVector(sunDir, 180); sky.position.copy(camera.position);
+  cameraGoal(camPos); camera.position.lerp(camPos, 1 - Math.exp(-dt * 16)); look4.lerp(look3, 1 - Math.exp(-dt * 22)); camera.lookAt(look4);
+  sun.target.position.set(Math.round(player.pos.x), 0, Math.round(player.pos.z)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 180); sky.position.copy(camera.position);
   world.update(dt, player.pos, game.found); crowd.update(dt, player.pos, false); traffic.update(dt, player.pos, false);
   for (const n of npcs) {
     animateHuman(n.model, 0, dt, time + n.x); const d = Math.hypot(player.pos.x - n.x, player.pos.z - n.z);
@@ -240,7 +290,7 @@ function frame(now) {
     target = busy ? null : findTarget();
     ui.prompt(isTouch ? '互动' : 'E', target && target.text, target && target.sub);
     if ((streetT -= dt) <= 0) { streetT = 0.3; lastStreet = world.streetAt(player.pos.x, player.pos.z) || lastStreet; }
-    ui.hud(game, lastStreet || ''); player.pos.yaw = player.yaw; ui.minimap(world, player.pos, camYaw, marks());
+    ui.hud(game, lastStreet || '', clockText()); player.pos.yaw = player.yaw; ui.minimap(world, player.pos, camYaw, marks());
     if ((lmT -= dt) <= 0 && !busy) {
       lmT = 0.3;
       for (const p of world.poisNear(player.pos.x, player.pos.z, 15)) if (p.lm && !game.found.has(p.id)) {
@@ -271,9 +321,9 @@ async function boot() {
   $('t-load').textContent = ''; if (has) $('t-cont').classList.remove('hide');
   const go = async fresh => {
     sfx.start();
-    if (fresh) { game.reset(); if (world.id !== 'shibuya') await enterDistrict('shibuya'); else { const p = world.findFree(...DISTRICTS.shibuya.spawn); player.pos.set(p.x, 0, p.z); applyEnv(); } player.yaw = Math.PI; snapCamera(); }
+    if (fresh) { game.reset(); if (world.id !== 'shibuya') await enterDistrict('shibuya'); else { const p = world.findFree(...DISTRICTS.shibuya.spawn); player.pos.set(p.x, 0, p.z); applyEnv(true); } player.yaw = Math.PI; snapCamera(); }
     sfx.setMusic(game.s.music);
-    $('title').classList.add('hide'); $('hud').classList.remove('hide'); if (isTouch) $('touch').classList.remove('hide');
+    $('title').classList.add('out'); setTimeout(() => $('title').classList.add('hide'), 560); $('hud').classList.remove('hide'); if (isTouch) $('touch').classList.remove('hide');
     started = true; arrive();
     if (fresh) {
       acting = true;
@@ -287,5 +337,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { game, player, get world() { return world; }, enterDistrict, ui, interact, passTime };
+window.__game = { game, player, get world() { return world; }, enterDistrict, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });

@@ -30,7 +30,14 @@ class Acc {
     }
     this.quad([P[0][0], y1, P[0][1]], [P[1][0], y1, P[1][1]], [P[2][0], y1, P[2][1]], [P[3][0], y1, P[3][1]], [0, 1, 0], col);
   }
-  build() {
+  build(tile) {
+    // 统一三角形绕序与法线方向一致（双面材质会按绕序翻转法线）
+    const P = this.p, Nn = this.n, Cc = this.c, U = this.u, sw = (arr, i, j, k) => { for (let m = 0; m < k; m++) { const t = arr[i * k + m]; arr[i * k + m] = arr[j * k + m]; arr[j * k + m] = t; } };
+    for (let t = 0; t < P.length / 9; t++) {
+      const i = t * 9, ax = P[i + 3] - P[i], ay = P[i + 4] - P[i + 1], az = P[i + 5] - P[i + 2], bx = P[i + 6] - P[i], by = P[i + 7] - P[i + 1], bz = P[i + 8] - P[i + 2];
+      if ((ay * bz - az * by) * Nn[i] + (az * bx - ax * bz) * Nn[i + 1] + (ax * by - ay * bx) * Nn[i + 2] < 0) { const a = t * 3 + 1, b = t * 3 + 2; sw(P, a, b, 3); sw(Nn, a, b, 3); sw(Cc, a, b, 3); sw(U, a, b, 2); }
+    }
+    if (tile) for (let i = 0, j = 0; i < this.p.length; i += 3, j += 2) { this.u[j] = this.p[i] / tile; this.u[j + 1] = this.p[i + 2] / tile; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -90,44 +97,87 @@ function inPoly(p, x, z) {
 }
 
 function makeTextures() {
-  const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
-  const r = rng(7), N = 8, S = 512, cw = S / N;
+  const mk = (w, h, fn, srgb = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const r = rng(7), N = 8, S = 1024, cw = S / N;
   const lit = []; for (let i = 0; i < N * N; i++) lit.push(r());
-  const wall = mk(S, S, g => {
-    g.fillStyle = '#e9e6e0'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      g.fillStyle = '#b9b5ad'; g.fillRect(x * cw, y * cw + cw - 5, cw, 5);
-      const k = lit[y * N + x]; g.fillStyle = k > 0.5 ? '#53687d' : '#3d4f63'; g.fillRect(x * cw + 9, y * cw + 10, cw - 18, cw - 26);
-      g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x * cw + 9, y * cw + 10, cw - 18, 7);
+  const grime = g => { for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.02 + r() * 0.035})`; g.fillRect(r() * S, r() * S, 2 + r() * 5, 20 + r() * 120); } };
+  // 立面样式：0 办公格窗 1 玻璃幕墙 2 住宅阳台 3 横向带窗 4 竖条瓷砖
+  const WIN = [
+    (x, y) => [[x + 16, y + 20, cw - 32, cw - 52]],
+    (x, y) => [[x + 3, y + 4, cw - 6, cw - 8]],
+    (x, y) => [[x + 14, y + 16, cw * 0.42, cw - 50], [x + cw * 0.6, y + 16, cw * 0.28, cw - 70]],
+    (x, y) => [[x, y + 26, cw, cw - 66]],
+    (x, y) => [[x + 34, y + 14, cw - 68, cw - 36]],
+  ];
+  const facades = WIN.map((win, st) => {
+    const map = mk(S, S, g => {
+      g.fillStyle = st === 1 ? '#aab3ba' : '#ebe8e2'; g.fillRect(0, 0, S, S);
+      if (st === 4) for (let y = 0; y < S; y += 8) { g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(0, y, S, 1); }
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const X = x * cw, Y = y * cw, k = lit[y * N + x];
+        if (st !== 1) { g.fillStyle = '#bdb9b1'; g.fillRect(X, Y + cw - 8, cw, 8); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(X, Y + cw - 10, cw, 2); }
+        if (st === 4) { g.fillStyle = '#cfcbc3'; g.fillRect(X, Y, 12, cw); g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(X + 12, Y, 3, cw); }
+        for (const [wx, wy, ww, wh] of win(X, Y)) {
+          g.fillStyle = '#8f8b84'; g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+          const gr = g.createLinearGradient(0, wy, 0, wy + wh); gr.addColorStop(0, k > 0.5 ? '#6f8aa3' : '#56708a'); gr.addColorStop(1, k > 0.5 ? '#3f5368' : '#2f4152'); g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
+          g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(wx, wy); g.lineTo(wx + ww * 0.55, wy); g.lineTo(wx + ww * 0.2, wy + wh); g.lineTo(wx, wy + wh); g.fill();
+          if (st !== 1 && ww > 50) { g.fillStyle = '#8f8b84'; g.fillRect(wx + ww / 2 - 1.5, wy, 3, wh); }
+          if (k < 0.3 && st !== 1) { g.fillStyle = 'rgba(230,225,210,.75)'; g.fillRect(wx, wy, ww, wh * (0.3 + k)); }
+        }
+        if (st === 2) { g.fillStyle = '#d9d5cd'; g.fillRect(X + 6, Y + cw - 40, cw - 12, 30); g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(X + 6, Y + cw - 10, cw - 12, 3); g.fillStyle = '#9a968e'; g.fillRect(X + 6, Y + cw - 42, cw - 12, 3); if (k > 0.6) { g.fillStyle = '#e8e8e8'; g.fillRect(X + cw * 0.62, Y + cw - 30, 26, 18); } }
+        if (st === 1) { g.fillStyle = '#7d868e'; g.fillRect(X, Y, 3, cw); g.fillRect(X, Y, cw, 4); }
+      }
+      grime(g);
+    });
+    const em = mk(S, S, g => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const k = lit[(y * N + x + st * 7) % (N * N)]; if (k < (st === 2 ? 0.55 : 0.4)) continue;
+        g.fillStyle = k > 0.85 ? '#d6e8ff' : k > 0.6 ? '#ffdc96' : '#ffc170'; g.globalAlpha = 0.5 + k * 0.5;
+        for (const [wx, wy, ww, wh] of win(x * cw, y * cw)) g.fillRect(wx, wy, ww, wh);
+      }
+      g.globalAlpha = 1;
+    });
+    return { map, em };
+  });
+  // 一层店面：4 种门脸横向排列
+  const SW = 1024, SH = 256, shopDraw = (g, e) => {
+    g.fillStyle = e ? '#000' : '#d8d4cc'; g.fillRect(0, 0, SW, SH);
+    g.fillStyle = e ? '#fff' : '#ffffff'; g.fillRect(0, 0, SW, 58); if (!e) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 52, SW, 6); }
+    for (let i = 0; i < 4; i++) {
+      const X = i * 256, glass = e ? '#ffe2a8' : '#2f3d4a', fr = e ? '#000' : '#77777a';
+      const pane = (x, y, w, h) => { g.fillStyle = fr; g.fillRect(X + x - 4, y - 4, w + 8, h + 8); g.fillStyle = glass; g.fillRect(X + x, y, w, h); if (!e) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(X + x, y, w, 14); } };
+      if (i === 0) { pane(16, 78, 130, 130); pane(164, 78, 76, 178); }
+      else if (i === 1) { pane(12, 78, 56, 178); pane(76, 78, 56, 178); pane(150, 78, 94, 120); }
+      else if (i === 2) { pane(90, 78, 76, 178); if (!e) { g.fillStyle = '#5a3a22'; g.fillRect(X + 8, 70, 70, 186); g.fillRect(X + 178, 70, 70, 186); for (let k = 0; k < 6; k++) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(X + 8 + k * 12, 70, 2, 186); g.fillRect(X + 178 + k * 12, 70, 2, 186); } } else { g.fillStyle = '#ff7b3a'; g.fillRect(X + 20, 90, 34, 110); } }
+      else { pane(10, 78, 236, 100); pane(92, 78, 72, 178); if (!e) { g.fillStyle = '#9a968e'; g.fillRect(X + 10, 190, 236, 66); } }
+      if (!e) { g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(X, 58, 3, SH); }
+    }
+  };
+  const shop = mk(SW, SH, g => shopDraw(g, 0)), shopE = mk(SW, SH, g => shopDraw(g, 1));
+  // 袖看板图集：8 块竖排招牌
+  const WORDS = ['カラオケ', '居酒屋', 'ラーメン', '薬局', '焼肉', 'カフェ', 'ホテル', '寿司', '麻雀', '歯科', '美容室', '不動産', '古着', 'ゲーム', '串カツ', '喫茶'], BG = ['#e60012', '#0f4fa8', '#111111', '#f5c400', '#ffffff', '#0b7a3b', '#d81b8c', '#ff6f00'], FG = ['#ffffff', '#ffffff', '#ffe14a', '#111111', '#e60012', '#ffffff', '#ffffff', '#111111'];
+  const signs = mk(1024, 512, g => {
+    for (let i = 0; i < 16; i++) {
+      const X = (i % 8) * 128, Y = Math.floor(i / 8) * 256, k = (i * 3 + (i > 7 ? 5 : 0)) % 8; g.fillStyle = BG[k]; g.fillRect(X, Y, 128, 256); g.strokeStyle = FG[k]; g.lineWidth = 5; g.strokeRect(X + 7, Y + 7, 114, 242);
+      const w = WORDS[i], fs = Math.min(84, 216 / w.length); g.fillStyle = FG[k]; g.font = `900 ${fs}px "Hiragino Sans","Yu Gothic","Noto Sans CJK JP","Noto Sans CJK SC","Microsoft YaHei",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      [...w].forEach((ch, j) => g.fillText(ch, X + 64, Y + 128 + (j - (w.length - 1) / 2) * fs * 1.06));
     }
   });
-  const wallE = mk(S, S, g => {
-    g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const k = lit[y * N + x]; if (k < 0.45) continue;
-      g.fillStyle = k > 0.85 ? '#cfe6ff' : k > 0.6 ? '#ffd98a' : '#ffbf66'; g.globalAlpha = 0.55 + k * 0.45; g.fillRect(x * cw + 9, y * cw + 10, cw - 18, cw - 26);
-    }
-    g.globalAlpha = 1;
-  });
-  const shop = mk(256, 128, g => {
-    g.fillStyle = '#d8d4cc'; g.fillRect(0, 0, 256, 128);
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 30);
-    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 26, 256, 4);
-    g.fillStyle = '#2f3d4a'; g.fillRect(10, 40, 130, 70); g.fillRect(156, 40, 88, 88);
-    g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(10, 40, 130, 10); g.fillRect(156, 40, 88, 10);
-    g.fillStyle = '#888'; g.fillRect(198, 40, 4, 88);
-  });
-  const shopE = mk(256, 128, g => {
-    g.fillStyle = '#000'; g.fillRect(0, 0, 256, 128);
-    g.fillStyle = '#ffe2a8'; g.fillRect(10, 40, 130, 70); g.fillRect(156, 40, 88, 88);
-    g.fillStyle = '#fff'; g.fillRect(0, 4, 256, 20);
-  });
-  return { wall, wallE, shop, shopE };
+  signs.wrapS = signs.wrapT = THREE.ClampToEdgeWrapping;
+  // 地面材质：沥青 / 铺砖 / 草地
+  const noise = (g, n, a, b) => { for (let i = 0; i < n; i++) { const v = a + r() * (b - a); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(r() * 256, r() * 256, 1 + r() * 2, 1 + r() * 2); } };
+  const asphalt = mk(256, 256, g => { g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, 256, 256); noise(g, 9000, 200, 255); for (let i = 0; i < 5; i++) { g.strokeStyle = 'rgba(0,0,0,.18)'; g.beginPath(); let x = r() * 256, y = r() * 256; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 60; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); } });
+  const paving = mk(256, 256, g => { g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, 256, 256); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const v = 215 + r() * 40; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x * 32 + 1, y * 32 + 1, 30, 30); } noise(g, 2500, 190, 255); });
+  const grass = mk(256, 256, g => { g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, 256, 256); noise(g, 14000, 195, 255); });
+  const glow = mk(128, 128, g => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,236,190,1)'); gr.addColorStop(0.25, 'rgba(255,214,150,.55)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+  return { facades, shop, shopE, signs, asphalt, paving, grass, glow };
 }
 let TEX = null;
 
 const FACADES = ['#e8e3d8', '#d9d4c7', '#cfd3d6', '#bfc5c9', '#e6d7c3', '#c9b8a3', '#b7a99a', '#dcdcdc', '#a9b4bd', '#f1ece2', '#c5cbb9', '#d7c2bd'].map(c => new THREE.Color(c));
 const GLASS = ['#9db7c9', '#8fb0c4', '#a9c4d1', '#7f9fb5'].map(c => new THREE.Color(c));
+const WHITE = new THREE.Color(1, 1, 1);
 const AWN = ['#e60012', '#f5a623', '#1e88e5', '#2e9e4f', '#d81b8c', '#ffffff', '#222222', '#8e44ad', '#e67e22', '#00a3a3'].map(c => new THREE.Color(c));
 
 export async function loadDistrict(id, opts) {
@@ -211,64 +261,94 @@ export class District {
 
   // ---------- 建筑 ----------
   buildBuildings() {
-    const W = new Acc(), S = new Acc(), R = new Acc(), rand = this.rand;
+    const NS = TEX.facades.length, W = TEX.facades.map(() => new Acc()), S = new Acc(), R = new Acc(), G = new Acc(), rand = this.rand, C = s => new THREE.Color(s);
+    const unitC = [C('#b9bcc0'), C('#8f949a'), C('#d6d3cc')];
     for (const b of this.d.b) {
       const p = b.p, h = Math.max(4, b.h), base = b.m || 0;
       if (base >= h) continue;
-      const tall = h > 55;
+      const tall = h > 55, area = Math.abs(polyArea(p));
       const col = (tall ? GLASS : FACADES)[Math.floor(rand() * (tall ? GLASS.length : FACADES.length))];
-      const awn = AWN[Math.floor(rand() * AWN.length)];
-      const shopH = !base && h > 7 ? 4 : 0;
-      let u = Math.floor(rand() * 8) * 3, uOff = Math.floor(rand() * 8) / 8;
+      const style = tall ? 1 : /apartments|residential|house|hotel|dormitory/.test(b.k || '') ? 2 : h < 14 && rand() < 0.45 ? 2 : [0, 3, 4, 0, 1][Math.floor(rand() * 5)];
+      const awn = AWN[Math.floor(rand() * AWN.length)], acc = W[style];
+      const shopH = !base && h > 7 ? 4 : 0, rc = col.clone().multiplyScalar(0.55), pc = col.clone().multiplyScalar(0.8), par = tall ? 1.2 : 0.55;
+      let u = Math.floor(rand() * 8) * 3, uOff = Math.floor(rand() * 8) / 8; const hasAwn = shopH && rand() < 0.55, signy = shopH && h > 9 && h < 60;
       for (let i = 0; i < p.length; i++) {
         const a = p[i], c = p[(i + 1) % p.length], dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz);
         if (l < 0.05) continue;
-        const n = [dz / l, 0, -dx / l], y0 = base + shopH;
+        const tx = dx / l, tz = dz / l, n = [tz, 0, -tx], y0 = base + shopH;
         const u0 = u / 24, u1 = (u + l) / 24, v0 = uOff, v1 = uOff + Math.max(1, Math.round((h - y0) / 3.5)) / 8;
-        W.quad([a[0], y0, a[1]], [a[0], h, a[1]], [c[0], h, c[1]], [c[0], y0, c[1]], n, col, [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
-        if (shopH) { const s0 = u / 8, s1 = s0 + Math.max(1, Math.round(l / 8)); S.quad([a[0], 0, a[1]], [a[0], shopH, a[1]], [c[0], shopH, c[1]], [c[0], 0, c[1]], n, awn, [[s0, 0], [s0, 1], [s1, 1], [s1, 0]]); }
+        acc.quad([a[0], y0, a[1]], [a[0], h, a[1]], [c[0], h, c[1]], [c[0], y0, c[1]], n, col, [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
+        R.quad([a[0], h, a[1]], [a[0], h + par, a[1]], [c[0], h + par, c[1]], [c[0], h, c[1]], n, pc);
+        if (shopH) {
+          const s0 = Math.floor(u / 8) / 4, s1 = s0 + Math.max(1, Math.round(l / 8)) / 4; S.quad([a[0], 0, a[1]], [a[0], shopH, a[1]], [c[0], shopH, c[1]], [c[0], 0, c[1]], n, awn, [[s0, 0], [s0, 1], [s1, 1], [s1, 0]]);
+          if (hasAwn && l > 5) { const o = 1.0, e = 0.4; R.quad([a[0] + tx * e, 3.25, a[1] + tz * e], [c[0] - tx * e, 3.25, c[1] - tz * e], [c[0] - tx * e + n[0] * o, 2.85, c[1] - tz * e + n[2] * o], [a[0] + tx * e + n[0] * o, 2.85, a[1] + tz * e + n[2] * o], [n[0] * 0.4, 0.9, n[2] * 0.4], awn); }
+        }
+        // 袖看板（竖排招牌）
+        if (signy && l > 7 && rand() < 0.5) {
+          const m = 1 + Math.floor(rand() * Math.min(3, l / 9));
+          for (let k = 0; k < m; k++) {
+            const t = 1.5 + rand() * (l - 3), sh = Math.min(h - shopH - 1.5, 3 + rand() * 4), sw = Math.min(1.1, sh * 0.3), sy = shopH + 0.6 + rand() * Math.max(0.1, h - shopH - sh - 1.6);
+            const px = a[0] + tx * t, pz = a[1] + tz * t, qx = px + n[0] * sw, qz = pz + n[2] * sw, id = Math.floor(rand() * 16), ua = (id % 8) / 8, ub = ua + 1 / 8, va = id > 7 ? 0 : 0.5, vb = va + 0.5;
+            for (const sgn of [1, -1]) { const ox = tx * 0.05 * sgn, oz = tz * 0.05 * sgn, U0 = sgn > 0 ? ua : ub, U1 = sgn > 0 ? ub : ua; G.quad([px + ox, sy, pz + oz], [qx + ox, sy, qz + oz], [qx + ox, sy + sh, qz + oz], [px + ox, sy + sh, pz + oz], [tx * sgn, 0, tz * sgn], WHITE, [[U0, va], [U1, va], [U1, vb], [U0, vb]]); }
+          }
+        }
         u += l;
       }
-      const rc = col.clone().multiplyScalar(0.55);
       const tris = THREE.ShapeUtils.triangulateShape(p.map(q => new THREE.Vector2(q[0], q[1])), []);
       for (const t of tris) for (const i of [t[0], t[2], t[1]]) R.v(p[i][0], h, p[i][1], 0, 1, 0, rc);
       if (base) for (const t of tris) for (const i of t) R.v(p[i][0], base, p[i][1], 0, -1, 0, rc);
+      // 屋顶设备：空调外机 / 水箱 / 楼梯间
+      if (area > 90 && !tall) {
+        let cx = 0, cz = 0; for (const q of p) { cx += q[0]; cz += q[1]; } cx /= p.length; cz /= p.length; const rr = Math.sqrt(area) * 0.22;
+        for (let k = 0, m = 1 + Math.floor(rand() * 3); k < m; k++) { const x = cx + (rand() - 0.5) * rr * 2, z = cz + (rand() - 0.5) * rr * 2; if (!inPoly(p, x, z)) continue; const t = Math.floor(rand() * 3); R.box(x, z, [1.6, 2.2, 3.2][t], [1.1, 2.2, 2.6][t], h, h + [0.9, 2.4, 2.8][t], unitC[t], rand() * 3); }
+      } else if (tall && area > 300) { let cx = 0, cz = 0; for (const q of p) { cx += q[0]; cz += q[1]; } cx /= p.length; cz /= p.length; R.box(cx, cz, Math.sqrt(area) * 0.4, Math.sqrt(area) * 0.4, h, h + 5, pc); R.box(cx, cz, 0.3, 0.3, h + 5, h + 14, unitC[1]); }
     }
-    this.wallMat = this.mat(new THREE.MeshLambertMaterial({ map: TEX.wall, emissiveMap: TEX.wallE, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, side: THREE.DoubleSide }));
+    this.wallMats = TEX.facades.map((f, i) => { const m = this.mat(new THREE.MeshLambertMaterial({ map: f.map, emissiveMap: f.em, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, side: THREE.DoubleSide })); this.add(W[i].build(), m, { cast: true }); return m; });
     this.shopMat = this.mat(new THREE.MeshLambertMaterial({ map: TEX.shop, emissiveMap: TEX.shopE, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, side: THREE.DoubleSide }));
-    this.add(W.build(), this.wallMat, { cast: true }); this.add(S.build(), this.shopMat, { cast: false });
-    this.add(R.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: false });
+    this.add(S.build(), this.shopMat, { cast: false });
+    this.add(R.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: true });
+    this.signMat = this.mat(new THREE.MeshLambertMaterial({ map: TEX.signs, emissiveMap: TEX.signs, emissive: 0xffffff, emissiveIntensity: 0.12, side: THREE.DoubleSide }));
+    this.add(G.build(), this.signMat, { cast: true });
   }
 
   // ---------- 地面与道路 ----------
   buildGround() {
     const C = s => new THREE.Color(s), d = this.d;
-    const flat = (acc, order) => this.add(acc.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })), { order });
-    const g = this.add(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), this.mat(new THREE.MeshLambertMaterial({ color: 0x9a988f })), { order: -10 });
+    const flat = (acc, order, map, tile) => this.add(acc.build(tile), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, map: map || null, side: THREE.DoubleSide, depthWrite: false })), { order });
+    const gg = new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), gu = gg.attributes.uv; for (let i = 0; i < gu.count; i++) gu.setXY(i, gu.getX(i) * 600, gu.getY(i) * 600);
+    const g = this.add(gg, this.mat(new THREE.MeshLambertMaterial({ color: 0xa3a097, map: TEX.paving })), { order: -10 });
     g.position.y = -0.01;
-    const park = new Acc(), foot = new Acc(), ped = new Acc(), asp = new Acc(), mark = new Acc(), st = new Acc();
+    const park = new Acc(), water = new Acc(), foot = new Acc(), ped = new Acc(), side = new Acc(), curb = new Acc(), asp = new Acc(), mark = new Acc(), st = new Acc();
     this.struct = st;
-    for (const p of d.g || []) park.flatPoly(p.p, 0, C('#6f9a55'));
-    for (const p of d.w || []) park.flatPoly(p.p, 0, C('#4f86a8'));
-    for (const p of d.wl || []) ribbon(park, p.p, 28, 0, C('#4f86a8'));
+    const WH = C('#ececec'), YL = C('#e8b93a'), cap = (acc, r, w, col) => { ribbon(acc, r.p, w, 0, col); disc(acc, r.p[0], w / 2, 0, col); disc(acc, r.p[r.p.length - 1], w / 2, 0, col); };
+    const dash = (pts, step, len, wd, off, col) => { for (const q of along(pts, step)) { const nx = -q.tz, nz = q.tx, cx = q.x + nx * off, cz = q.z + nz * off, ax = q.tx * len / 2, az = q.tz * len / 2, bx = nx * wd / 2, bz = nz * wd / 2; mark.quad([cx - ax - bx, 0, cz - az - bz], [cx - ax + bx, 0, cz - az + bz], [cx + ax + bx, 0, cz + az + bz], [cx + ax - bx, 0, cz + az - bz], [0, 1, 0], col); } };
+    for (const p of d.g || []) park.flatPoly(p.p, 0, C('#93c46e'));
+    for (const p of d.w || []) water.flatPoly(p.p, 0, C('#4f86a8'));
+    for (const p of d.wl || []) ribbon(water, p.p, 28, 0, C('#4f86a8'));
     this.elev = [];
     for (const r of d.r) {
       const w = roadWidth(r);
       if (r.br) {
-        if (r.t.startsWith('motorway') || r.t.startsWith('trunk')) { deck(st, r.p, w, 13, 1.2, C('#8d9096')); for (const q of along(r.p, 30)) st.box(q.x, q.z, 1.6, 1.6, 0, 11.8, C('#9a9a9a')); }
-        else if (r.t !== 'steps' && r.t !== 'service') deck(st, r.p, Math.max(w, 3), 5.5, 0.5, C('#b9b3a6'));
+        if (r.t.startsWith('motorway') || r.t.startsWith('trunk')) { deck(st, r.p, w, 13, 1.2, C('#8d9096')); const [L, Rr] = sides(r.p, w); for (const e of [L, Rr]) for (let i = 0; i < e.length - 1; i++) st.quad([e[i][0], 13, e[i][1]], [e[i + 1][0], 13, e[i + 1][1]], [e[i + 1][0], 14.6, e[i + 1][1]], [e[i][0], 14.6, e[i][1]], [0, 0, 1], C('#b5b8bd')); for (const q of along(r.p, 30)) st.box(q.x, q.z, 1.6, 1.6, 0, 11.8, C('#9a9a9a')); }
+        else if (r.t !== 'steps' && r.t !== 'service') { const bw = Math.max(w, 3); deck(st, r.p, bw, 5.5, 0.5, C('#b9b3a6')); const [L, Rr] = sides(r.p, bw); for (const e of [L, Rr]) for (let i = 0; i < e.length - 1; i++) st.quad([e[i][0], 5.5, e[i][1]], [e[i + 1][0], 5.5, e[i + 1][1]], [e[i + 1][0], 6.6, e[i + 1][1]], [e[i][0], 6.6, e[i][1]], [0, 0, 1], C('#7d858c')); }
         continue;
       }
-      if (r.a && r.p.length > 3) { ped.flatPoly(r.p.slice(0, -1), 0, C('#b8ada0')); continue; }
-      if (r.x) { for (const q of along(r.p, 1.3)) { const nx = -q.tz * 1.9, nz = q.tx * 1.9, ax = q.tx * 0.32, az = q.tz * 0.32; mark.quad([q.x - nx - ax, 0, q.z - nz - az], [q.x + nx - ax, 0, q.z + nz - az], [q.x + nx + ax, 0, q.z + nz + az], [q.x - nx + ax, 0, q.z - nz + az], [0, 1, 0], C('#f2f2f2')); } continue; }
-      if (r.t === 'pedestrian') { ribbon(ped, r.p, w, 0, C('#b8ada0')); disc(ped, r.p[0], w / 2, 0, C('#b8ada0')); disc(ped, r.p[r.p.length - 1], w / 2, 0, C('#b8ada0')); }
-      else if (FOOT.has(r.t)) ribbon(foot, r.p, w, 0, C(r.t === 'steps' ? '#8a8378' : '#aaa69c'));
+      if (r.a && r.p.length > 3) { ped.flatPoly(r.p.slice(0, -1), 0, C('#c2b6a8')); continue; }
+      if (r.x) { dash(r.p, 1.1, 0.5, 3.8, 0, WH); continue; }
+      if (r.t === 'pedestrian') cap(ped, r, w, C('#c2b6a8'));
+      else if (FOOT.has(r.t)) ribbon(foot, r.p, w, 0, C(r.t === 'steps' ? '#8a8378' : '#b4b0a6'));
       else {
-        const col = C('#3d3f45'); ribbon(asp, r.p, w, 0, col); disc(asp, r.p[0], w / 2, 0, col); disc(asp, r.p[r.p.length - 1], w / 2, 0, col);
-        if (CAR.has(r.t) && w >= 8) ribbon(mark, r.p, 0.18, 0, C('#d9d9d9'));
+        const big = CAR.has(r.t);
+        if (r.t !== 'service') { cap(side, r, w + (big ? 5.6 : 2.6), C('#bdb8ad')); cap(curb, r, w + 0.5, C('#7f7f7c')); }
+        cap(asp, r, w, C(big ? '#75777e' : '#84868c'));
+        if (big && w >= 8) {
+          if (w >= 10) { ribbon(mark, r.p, 0.16, 0, YL); dash(r.p, 9, 4.5, 0.14, w / 4, WH); dash(r.p, 9, 4.5, 0.14, -w / 4, WH); } else dash(r.p, 8, 4, 0.15, 0, WH);
+          const [L, Rr] = sides(r.p, w - 0.9); ribbon(mark, L, 0.13, 0, WH); ribbon(mark, Rr, 0.13, 0, WH);
+        } else if (!big && w >= 5 && r.t !== 'service') { const [L] = sides(r.p, w - 1.6); ribbon(mark, L, 0.12, 0, C('#cfd8cf')); }
       }
     }
-    flat(park, -9); flat(foot, -8); flat(ped, -7); flat(asp, -6); flat(mark, -5);
+    flat(park, -9, TEX.grass, 5); const wm = flat(water, -9); wm.material.emissive = new THREE.Color(0x1a3a55); wm.material.emissiveIntensity = 0.25;
+    flat(foot, -8, TEX.paving, 3.2); flat(side, -7.6, TEX.paving, 3.2); flat(ped, -7.4, TEX.paving, 4.8); flat(curb, -7); flat(asp, -6, TEX.asphalt, 7); flat(mark, -5);
   }
 
   // ---------- 路网图 ----------
@@ -380,24 +460,81 @@ export class District {
       for (const q of p.p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
       for (let i = 0, n = Math.min(40, a / 70); i < n; i++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0); if (inPoly(p.p, x, z) && !this.inBuilding(x, z)) trees.push({ x, z }); }
     }
-    const pole = C('#5c6066');
-    for (const l of lamps) { st.box(l.x, l.z, 0.16, 0.16, 0, 5.2, pole); st.box(l.x + l.tx * 0.6, l.z + l.tz * 0.6, 1.3, 0.12, 5.1, 5.22, pole, Math.atan2(l.tz, l.tx)); }
-    for (const s of d.traffic_signals || []) { const p = this.findFree(s[0] + 3.5, s[1] + 3.5, 0.4); st.box(p.x, p.z, 0.2, 0.2, 0, 5, pole); st.box(p.x, p.z, 0.45, 1.3, 4.3, 4.9, C('#2a2d30'), rand() * 3); }
+    const pole = C('#5c6066'), dark = C('#2a2d30'), poles = [], bushes = [], wires = [];
+    // 电线杆与电线（小路）、绿化带灌木（大路）
+    for (const r of d.r) {
+      if (r.br || FOOT.has(r.t) || r.a) continue; const w = roadWidth(r);
+      if (!CAR.has(r.t) && r.t !== 'service' && w < 8) {
+        let prev = null;
+        for (const q of along(r.p, 32, 14)) {
+          const o = w / 2 + 0.55, x = q.x + q.tz * o, z = q.z - q.tx * o;
+          if (Math.abs(x) > BOUND.x + 30 || Math.abs(z) > BOUND.z + 30 || !this.clearAt(x, z, 0.4)) { prev = null; continue; }
+          const p = { x, z, tx: q.tx, tz: q.tz }; poles.push(p);
+          if (prev && Math.hypot(prev.x - x, prev.z - z) < 45) for (const [hy, so] of [[8.6, 0.55], [8.6, -0.55], [7.4, 0]]) for (let k = 0; k < 6; k++) { const f = t => [prev.x + (x - prev.x) * t - q.tz * so, hy - Math.sin(t * Math.PI) * 0.45, prev.z + (z - prev.z) * t + q.tx * so]; wires.push(...f(k / 6), ...f((k + 1) / 6)); }
+          prev = p;
+        }
+      } else if (CAR.has(r.t) && w >= 9) {
+        for (const sd of [1, -1]) for (const q of along(r.p, 3.2, 5)) { const o = (w / 2 + 0.75) * sd, x = q.x - q.tz * o, z = q.z + q.tx * o; if (rand() < 0.5 && Math.abs(x) < BOUND.x + 30 && Math.abs(z) < BOUND.z + 30 && this.clearAt(x, z, 0.8)) bushes.push({ x, z, s: 0.75 + rand() * 0.4 }); }
+      }
+    }
+    for (const p of d.g || []) { for (let i = 0; i < p.p.length; i++) { const a = p.p[i], c = p.p[(i + 1) % p.p.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); for (let t = 1; t < l; t += 2.2) if (rand() < 0.22) { const x = a[0] + (c[0] - a[0]) * t / l, z = a[1] + (c[1] - a[1]) * t / l; if (!this.inBuilding(x, z)) bushes.push({ x, z, s: 0.55 + rand() * 0.35 }); } } }
+    for (const l of lamps) {
+      const rot = Math.atan2(l.tz, l.tx);
+      st.box(l.x, l.z, 0.34, 0.34, 0, 0.5, dark); st.box(l.x, l.z, 0.15, 0.15, 0.5, 5.3, pole);
+      st.box(l.x + l.tx * 0.6, l.z + l.tz * 0.6, 1.3, 0.1, 5.2, 5.3, pole, rot); st.box(l.x + l.tx * 1.15, l.z + l.tz * 1.15, 0.6, 0.3, 5.06, 5.22, dark, rot);
+    }
+    for (const p of poles) {
+      const rot = Math.atan2(p.tz, p.tx);
+      st.box(p.x, p.z, 0.3, 0.3, 0, 9.2, C('#8a8780')); st.box(p.x, p.z, 0.14, 1.7, 8.5, 8.66, C('#6f6c66'), rot); st.box(p.x, p.z, 0.12, 1.1, 7.3, 7.44, C('#6f6c66'), rot);
+      if (rand() < 0.4) st.box(p.x + p.tz * 0.35, p.z - p.tx * 0.35, 0.5, 0.5, 6.4, 7.2, C('#9aa0a6'), rot);
+    }
+    for (const s of d.traffic_signals || []) {
+      const p = this.findFree(s[0] + 3.5, s[1] + 3.5, 0.4), rot = rand() * 3, c = Math.cos(rot), sn = Math.sin(rot);
+      st.box(p.x, p.z, 0.2, 0.2, 0, 5.4, pole); st.box(p.x + c * 1.1, p.z + sn * 1.1, 2.4, 0.12, 5.2, 5.32, pole, rot); st.box(p.x + c * 2, p.z + sn * 2, 1.5, 0.3, 4.75, 5.2, dark, rot);
+      [['#19c37d', -0.45], ['#f2b632', 0], ['#e53935', 0.45]].forEach(([col, o]) => st.box(p.x + c * (2 + o) - sn * 0.16, p.z + sn * (2 + o) + c * 0.16, 0.3, 0.06, 4.84, 5.12, C(col), rot));
+      st.box(p.x, p.z, 0.36, 0.3, 2.4, 3.1, dark, rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.45, 2.72, C('#19c37d'), rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.78, 3.05, C('#e53935'), rot + 1.57);
+    }
+    // 公园长椅
+    for (const p of d.g || []) { const a = Math.abs(polyArea(p.p)); if (a < 150) continue; let cx = 0, cz = 0; for (const q of p.p) { cx += q[0]; cz += q[1]; } cx /= p.p.length; cz /= p.p.length;
+      for (let i = 0, n = Math.min(4, 1 + a / 500); i < n; i++) { const x = cx + (rand() - 0.5) * Math.sqrt(a) * 0.5, z = cz + (rand() - 0.5) * Math.sqrt(a) * 0.5, rt = rand() * 3; if (!inPoly(p.p, x, z) || this.inBuilding(x, z)) continue; st.box(x, z, 1.7, 0.5, 0.38, 0.46, C('#8a5a34'), rt); st.box(x - Math.sin(rt) * -0.22, z + Math.cos(rt) * -0.22, 1.7, 0.07, 0.46, 0.95, C('#8a5a34'), rt); st.box(x, z, 1.5, 0.36, 0, 0.38, dark, rt); } }
+    this.lamps = lamps;
     this.add(st.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: true });
-    const dm = new THREE.Object3D();
-    this.bulbMat = this.mat(new THREE.MeshBasicMaterial({ color: 0x777766 }));
-    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 6), this.bulbMat, lamps.length || 1);
-    lamps.forEach((l, i) => { dm.position.set(l.x + l.tx * 1.15, 5.02, l.z + l.tz * 1.15); dm.rotation.set(0, 0, 0); dm.scale.setScalar(1); dm.updateMatrix(); bulbs.setMatrixAt(i, dm.matrix); });
-    bulbs.count = lamps.length; bulbs.frustumCulled = false; this.group.add(bulbs);
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 2.6, 6).translate(0, 1.3, 0), this.mat(new THREE.MeshLambertMaterial({ color: 0x6b4a32 })), trees.length || 1);
-    const leaf = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 1).translate(0, 3.8, 0), this.mat(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), trees.length || 1);
+    if (wires.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); const wl = new THREE.LineSegments(wg, this.mat(new THREE.LineBasicMaterial({ color: 0x1c1c20 }))); wl.frustumCulled = false; this.group.add(wl); }
+    const dm = new THREE.Object3D(), inst = (geo, mat, n, cast) => { const m = new THREE.InstancedMesh(geo, this.mat(mat), n || 1); m.count = n; m.castShadow = !!cast; m.receiveShadow = !!cast; m.frustumCulled = false; this.group.add(m); return m; };
+    this.bulbMat = new THREE.MeshBasicMaterial({ color: 0x777766 });
+    const bulbs = inst(new THREE.BoxGeometry(0.5, 0.05, 0.22), this.bulbMat, lamps.length);
+    // 夜间：灯头光晕 + 地面光斑
+    this.glowMat = new THREE.MeshBasicMaterial({ map: TEX.glow, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: TEX.glow, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const pools = inst(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), this.poolMat, lamps.length); pools.renderOrder = 1;
+    const hp = []; lamps.forEach((l, i) => {
+      const x = l.x + l.tx * 1.15, z = l.z + l.tz * 1.15; dm.scale.setScalar(1); dm.rotation.set(0, Math.atan2(l.tz, l.tx), 0); dm.position.set(x, 5.04, z); dm.updateMatrix(); bulbs.setMatrixAt(i, dm.matrix);
+      dm.rotation.set(0, 0, 0); dm.position.set(x, 0.07, z); dm.updateMatrix(); pools.setMatrixAt(i, dm.matrix); hp.push(x, 5.0, z);
+    });
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+    this.haloMat = this.mat(new THREE.PointsMaterial({ map: TEX.glow, size: 3.2, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.halos = new THREE.Points(hg, this.haloMat); this.halos.frustumCulled = false; this.halos.renderOrder = 3; this.group.add(this.halos); this.pools = pools; this.mats.push(this.bulbMat, this.glowMat);
+    // 树：树干 + 三团树冠
+    const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), lp = [];
+    for (const g of [blob(1.55, 0, 3.9, 0), blob(1.15, 0.95, 3.3, 0.35), blob(1.1, -0.8, 3.45, -0.55), blob(0.95, 0.1, 4.9, 0.2)]) lp.push(...g.attributes.position.array);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.computeVertexNormals();
+    const tp = [...new THREE.CylinderGeometry(0.13, 0.24, 3.0, 7).translate(0, 1.5, 0).toNonIndexed().attributes.position.array];
+    for (const [rz, ry] of [[0.6, 0], [-0.55, 2.2]]) tp.push(...new THREE.CylinderGeometry(0.06, 0.1, 1.5, 5).translate(0, 0.75, 0).rotateZ(rz).rotateY(ry).translate(0, 2.3, 0).toNonIndexed().attributes.position.array);
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.computeVertexNormals();
+    const trunk = inst(tg, new THREE.MeshLambertMaterial({ color: 0x5f4330 }), trees.length, true), leaf = inst(lg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length, true);
+    const bush = inst(new THREE.IcosahedronGeometry(0.62, 1).scale(1.25, 0.8, 1).translate(0, 0.42, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), bushes.length, true);
     const sakura = this.id === 'asakusa', lc = new THREE.Color();
     trees.forEach((t, i) => {
-      const s = 0.8 + rand() * 0.6; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.set(s, s, s); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix); leaf.setMatrixAt(i, dm.matrix);
-      if (sakura && rand() < 0.6) lc.setHSL(0.93, 0.7, 0.8 + rand() * 0.08); else lc.setHSL(0.27 + rand() * 0.08, 0.45, 0.33 + rand() * 0.12);
+      const s = 0.8 + rand() * 0.6; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.set(s, s * (0.9 + rand() * 0.3), s); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix); leaf.setMatrixAt(i, dm.matrix);
+      if (sakura && rand() < 0.6) lc.setHSL(0.93, 0.7, 0.8 + rand() * 0.08); else lc.setHSL(0.26 + rand() * 0.09, 0.45, 0.3 + rand() * 0.13);
       leaf.setColorAt(i, lc);
     });
-    trunk.count = leaf.count = trees.length; trunk.castShadow = leaf.castShadow = true; trunk.frustumCulled = leaf.frustumCulled = false; this.group.add(trunk, leaf);
+    bushes.forEach((t, i) => { dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.setScalar(t.s); dm.updateMatrix(); bush.setMatrixAt(i, dm.matrix); lc.setHSL(0.28 + rand() * 0.06, 0.42, 0.24 + rand() * 0.1); bush.setColorAt(i, lc); });
+  }
+  lampsNear(x, z, n) {
+    const out = [];
+    for (const l of this.lamps) { const d = (l.x - x) ** 2 + (l.z - z) ** 2; if (d > 3600) continue; l._d = d; let i = out.length; while (i > 0 && out[i - 1]._d > d) i--; if (i < n) { out.splice(i, 0, l); if (out.length > n) out.pop(); } }
+    return out;
   }
 
   // ---------- 店铺与地标 ----------
@@ -479,7 +616,10 @@ export class District {
       t.cars.forEach((c, i) => { const ok = this.railPoint(t.ch, t.s - i * 20 * t.dir, v); c.visible = ok; if (ok) { c.position.copy(v); c.rotation.y = v.yaw; } });
     }
   }
-  setNight(k) { this.wallMat.emissiveIntensity = k * 0.95; this.shopMat.emissiveIntensity = 0.15 + k * 0.9; this.trainWin.emissiveIntensity = k; this.bulbMat.color.setHex(k > 0.3 ? 0xfff0c0 : 0x777766); }
+  setNight(k) {
+    for (const m of this.wallMats) m.emissiveIntensity = k * 0.95; this.shopMat.emissiveIntensity = 0.15 + k * 0.95; this.signMat.emissiveIntensity = 0.12 + k * 0.9; this.trainWin.emissiveIntensity = k;
+    const g = Math.max(0, (k - 0.25) / 0.75); this.bulbMat.color.setHex(g > 0.1 ? 0xfff0c0 : 0x777766); this.haloMat.opacity = g * 0.9; this.poolMat.opacity = g * 0.3; this.halos.visible = this.pools.visible = g > 0.01;
+  }
 
   // ---------- 小地图底图 ----------
   buildMap() {
