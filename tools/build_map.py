@@ -93,9 +93,18 @@ for wid,(nd,t) in ways.items():
             except:pass
         if t.get("area")=="yes": r["a"]=1
         for q in runs(p): out["r"].append(dict(r,p=q))
-    elif t.get("railway") in("rail","light_rail") :
-        if t.get("tunnel") or t.get("layer","0").startswith("-"): continue
-        for q in runs(p): out["rail"].append({"p":q,"br":1 if t.get("bridge") else 0,"n":nm(t)})
+    elif t.get("railway") in("rail","light_rail","subway","narrow_gauge"):
+        tn=t.get("tunnel"); 
+        try: lay=int(t.get("layer","0").split(";")[0])
+        except: lay=0
+        if (tn and tn!="building_passage") or lay<0: continue
+        if t["railway"]=="subway" and not (t.get("bridge") or tn or lay>0): continue
+        e={"br":1 if t.get("bridge") else 0,"n":nm(t)}
+        if lay>0: e["l"]=lay
+        if t.get("embankment")=="yes": e["e"]=1
+        if tn: e["bp"]=1
+        if t["railway"]=="subway": e["s"]=1
+        for q in runs(p): out["rail"].append(dict(e,p=q))
     elif (t.get("natural")=="water" or t.get("waterway")=="riverbank") and nd[0]==nd[-1]:
         out["w"].append({"p":p[:-1]})
     elif t.get("waterway") in("river","canal"):

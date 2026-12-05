@@ -1,6 +1,16 @@
 // 游戏状态、日程、店铺活动、协助人剧情
 export const STATS = { know: '知识', guts: '胆量', dex: '灵巧', kind: '温柔', charm: '魅力' };
 const LV = [0, 5, 12, 22, 35];
+// 五维等级称号（Lv1–5）与被动效果
+export const TITLES = { know: ['平凡', '有学识', '博学', '智者', '百科全书'], guts: ['腼腆', '有胆量', '坚强', '勇猛', '狮子之心'], dex: ['笨拙', '灵巧', '熟练', '能工巧匠', '神之手'], kind: ['冷淡', '和善', '体贴', '慈爱', '天使'], charm: ['普通', '有品位', '迷人', '有魅力', '万人迷'] };
+export const PERKS = {
+  know: l => `学习类活动知识 +${Math.floor((l - 1) / 2)} · 地标打卡奖励 ¥${(l - 1) * 100}`,
+  guts: l => `二手收购价 +${(l - 1) * 10}%${l >= 3 ? ' · 可进入酒吧' : ''}`,
+  dex: l => `打工收入 +${(l - 1) * 5}% · 抓娃娃成功率 +${(l - 1) * 7}%`,
+  kind: l => `送礼好感 +${l >= 3 ? 1 : 0} · 协助人升级额外 ¥${(l - 1) * 300}`,
+  charm: l => `购物折扣 ${(l - 1) * 3}%`,
+};
+export const STAT_DESC = { know: '读书、自习、看展', guts: '挑战、夜晚活动、大胃王', dex: '街机、手工、打工', kind: '帮忙、送礼、照顾花草', charm: '打扮、唱歌、美食' };
 export const PERIODS = ['上午', '下午', '傍晚', '夜晚'];
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 export const ITEMS = { onigiri: '饭团', coffee: '罐装咖啡', figure: '限定手办', omamori: '御守', sweets: '人形烧', medicine: '感冒药', flower: '花束', cd: '爵士唱片', book: '文库本', crepe: '可丽饼', taiyaki: '鲷鱼烧',
@@ -78,26 +88,26 @@ export const CONFIDANTS = [
 const A = (l, o) => ({ l, ...o });
 // 各类店铺的可选行动：cost 花费, time 消耗时段, st 属性, item 获得物品, earn 打工收入
 export const ACTS = {
-  conv: { intro: '欢迎光临——', opts: [A('买饭团', { cost: 150, item: 'onigiri' }), A('买罐装咖啡', { cost: 130, item: 'coffee' }), A('买一张刮刮乐', { cost: 200, sp: 'lottery' }), A('在这里打工', { earn: 3200, time: 1, st: { kind: 1 }, msg: '收银、补货、微笑服务……辛苦的一班结束了。' })] },
+  conv: { intro: '欢迎光临——', opts: [A('买饭团', { cost: 150, item: 'onigiri' }), A('买罐装咖啡', { cost: 130, item: 'coffee' }), A('买一张刮刮乐', { cost: 200, sp: 'lottery' }), A('值夜班（傍晚以后）', { need: ['guts', 2], night: true, earn: 4800, time: 1, st: { guts: 1, kind: 1 }, msg: '深夜的便利店来了各种各样的客人……总算熬到了交班。' }), A('在这里打工', { earn: 3200, time: 1, st: { kind: 1 }, msg: '收银、补货、微笑服务……辛苦的一班结束了。' })] },
   vend: { intro: '自动贩卖机嗡嗡作响。', opts: [A('买罐装咖啡', { cost: 130, item: 'coffee' })] },
-  cafe: { intro: '店里飘着咖啡的香气。', meal: true, opts: [A('点杯咖啡自习', { cost: 500, time: 1, st: { know: 2 }, msg: '在咖啡香里，书上的内容格外好懂。' }), A('点份甜点发呆', { cost: 700, time: 1, st: { kind: 1, charm: 1 }, msg: '看着窗外的人流，心情平静了下来。' }), A('在这里打工（咖啡师）', { earn: 3000, time: 1, st: { dex: 1 }, msg: '拉花终于拉出了心形。' })] },
-  eat: { intro: '请问几位？', meal: true, opts: [A('吃一顿正餐', { cost: 1200, time: 1, st: { charm: 1, guts: 1 }, msg: '吃得很满足。' }), A('挑战特大份', { cost: 1800, time: 1, st: { guts: 3 }, msg: '……总算全吃完了。胃在抗议，但很有成就感。' }), A('在后厨打工', { earn: 3800, time: 1, st: { guts: 1, kind: 1 }, msg: '洗了一整晚的碗，店长塞给你一份员工餐。' })] },
+  cafe: { intro: '店里飘着咖啡的香气。', meal: true, opts: [A('点杯咖啡自习', { cost: 500, time: 1, st: { know: 2 }, msg: '在咖啡香里，书上的内容格外好懂。' }), A('帮店长翻译英文菜单', { need: ['know', 3], earn: 5000, time: 1, st: { know: 2 }, msg: '把菜单翻译得又准又地道，店长连连道谢。' }), A('点份甜点发呆', { cost: 700, time: 1, st: { kind: 1, charm: 1 }, msg: '看着窗外的人流，心情平静了下来。' }), A('在这里打工（咖啡师）', { earn: 3000, time: 1, st: { dex: 1 }, msg: '拉花终于拉出了心形。' })] },
+  eat: { intro: '请问几位？', meal: true, opts: [A('吃一顿正餐', { cost: 1200, time: 1, st: { charm: 1, guts: 1 }, msg: '吃得很满足。' }), A('激辛拉面挑战（成功免单还有奖金）', { need: ['guts', 2], earn: 2000, time: 1, st: { guts: 4 }, msg: '辣到失去知觉……但你吃完了！墙上贴上了你的照片。' }), A('挑战特大份', { cost: 1800, time: 1, st: { guts: 3 }, msg: '……总算全吃完了。胃在抗议，但很有成就感。' }), A('在后厨打工', { earn: 3800, time: 1, st: { guts: 1, kind: 1 }, msg: '洗了一整晚的碗，店长塞给你一份员工餐。' })] },
   fast: { intro: '欢迎光临！请问要点什么？', meal: true, opts: [A('大胃王汉堡挑战', { cost: 800, time: 1, st: { guts: 2 }, msg: '硬着头皮吃完了。' }), A('随便吃点', { cost: 500, st: { kind: 0 }, msg: '填饱了肚子。' })] },
-  book: { intro: '安静的店内摆满了书。', opts: [A('买本文库本读一读', { cost: 800, time: 1, st: { know: 3 }, item: 'book', msg: '读完了一本书，长了见识。' })] },
-  karaoke: { intro: '请问需要几小时的包厢？', opts: [A('一个人唱个痛快', { cost: 900, time: 1, st: { charm: 2, guts: 1 }, msg: '唱到嗓子都哑了，痛快！' })] },
+  book: { intro: '安静的店内摆满了书。', opts: [A('啃一本专业书', { need: ['know', 2], cost: 2400, time: 1, st: { know: 5 }, msg: '艰深的内容在脑中慢慢串了起来。' }), A('买本文库本读一读', { cost: 800, time: 1, st: { know: 3 }, item: 'book', msg: '读完了一本书，长了见识。' })] },
+  karaoke: { intro: '请问需要几小时的包厢？', opts: [A('在包厢开个人演唱会', { need: ['charm', 3], cost: 1500, time: 1, st: { charm: 3, guts: 2 }, msg: '隔壁包厢的人都跑来听了。' }), A('一个人唱个痛快', { cost: 900, time: 1, st: { charm: 2, guts: 1 }, msg: '唱到嗓子都哑了，痛快！' })] },
   cinema: { intro: '今日上映中。', opts: [A('看一场电影', { cost: 1500, time: 1, rnd: 3, msg: '电影很精彩，深受触动。' })] },
-  arcade: { intro: '游戏机的声音此起彼伏。', opts: [A('打街机练手速', { cost: 300, time: 1, st: { dex: 2 }, msg: '手指越来越灵活了。' }), A('抓娃娃机', { cost: 200, sp: 'ufo' }), A('在游戏厅打工', { earn: 3400, time: 1, st: { dex: 1 }, msg: '换了一晚上的零钱，还修好了一台卡币的机器。' })] },
-  figure: { intro: '货架上琳琅满目。', opts: [A('买限定手办', { cost: 2500, item: 'figure' }), A('扭一次扭蛋', { cost: 300, sp: 'gacha' }), A('卖掉收藏品', { sp: 'sell' }), A('研究展示的模型', { time: 1, st: { dex: 2 }, msg: '仔细观察了涂装与结构，学到了。' })] },
-  fashion: { intro: '欢迎光临～ 请随意看看。', opts: [A('看看新衣服', { sp: 'outfit' }), A('试穿搭配', { time: 1, st: { charm: 1 }, msg: '在试衣间里研究了好久的搭配。' }), A('只是逛逛', { st: { charm: 0 }, msg: '逛了一圈，了解了最近的流行。' })] },
+  arcade: { intro: '游戏机的声音此起彼伏。', opts: [A('打街机练手速', { cost: 300, time: 1, st: { dex: 2 }, msg: '手指越来越灵活了。' }), A('抓娃娃机', { cost: 200, sp: 'ufo' }), A('参加音游大赛', { need: ['dex', 3], cost: 500, time: 1, earn: 4000, st: { dex: 3 }, msg: '全连！拿下了大赛冠军和奖金。' }), A('在游戏厅打工', { earn: 3400, time: 1, st: { dex: 1 }, msg: '换了一晚上的零钱，还修好了一台卡币的机器。' })] },
+  figure: { intro: '货架上琳琅满目。', opts: [A('买限定手办', { cost: 2500, item: 'figure' }), A('扭一次扭蛋', { cost: 300, sp: 'gacha' }), A('卖掉收藏品', { sp: 'sell' }), A('代客组装模型', { need: ['dex', 2], earn: 4200, time: 1, st: { dex: 2 }, msg: '漂亮地组装好了限定模型，店长很满意。' }), A('研究展示的模型', { time: 1, st: { dex: 2 }, msg: '仔细观察了涂装与结构，学到了。' })] },
+  fashion: { intro: '欢迎光临～ 请随意看看。', opts: [A('看看新衣服', { sp: 'outfit' }), A('试穿搭配', { time: 1, st: { charm: 1 }, msg: '在试衣间里研究了好久的搭配。' }), A('当街拍模特', { need: ['charm', 4], earn: 9000, time: 1, st: { charm: 2, guts: 1 }, msg: '摄影师说你很上镜，照片会登在下期杂志上。' }), A('只是逛逛', { st: { charm: 0 }, msg: '逛了一圈，了解了最近的流行。' })] },
   gift: { intro: '这里有各种伴手礼。', opts: [A('买人形烧', { cost: 600, item: 'sweets' }), A('买鲷鱼烧', { cost: 300, item: 'taiyaki' }), A('看看和服/浴衣', { sp: 'outfit' })] },
-  sport: { intro: '来锻炼一下吗？', opts: [A('看看运动服', { sp: 'outfit' }), A('挥汗锻炼', { cost: 500, time: 1, st: { guts: 2 }, msg: '出了一身汗，身心都结实了。' })] },
-  flower: { intro: '店里开满了鲜花。', opts: [A('在花店打工', { earn: 3000, time: 1, st: { kind: 2 }, msg: '为客人搭配了花束，被道谢了。' }), A('买一束花', { cost: 1000, item: 'flower' })] },
+  sport: { intro: '来锻炼一下吗？', opts: [A('看看运动服', { sp: 'outfit' }), A('挥汗锻炼', { cost: 500, time: 1, st: { guts: 2 }, msg: '出了一身汗，身心都结实了。' }), A('担任健身教练助理', { need: ['guts', 4], earn: 6000, time: 1, st: { guts: 2, kind: 1 }, msg: '带着大叔们练完了一整套。' })] },
+  flower: { intro: '店里开满了鲜花。', opts: [A('在花店打工', { earn: 3000, time: 1, st: { kind: 2 }, msg: '为客人搭配了花束，被道谢了。' }), A('为婚礼会场布置花艺', { need: ['kind', 3], earn: 6500, time: 1, st: { kind: 3 }, msg: '新娘看到会场时哭了。你也有点想哭。' }), A('买一束花', { cost: 1000, item: 'flower' })] },
   med: { intro: '身体哪里不舒服吗？', opts: [A('买感冒药', { cost: 700, item: 'medicine' })] },
   bar: { intro: '……学生？', night: true, need: ['guts', 3], deny: '「这里不是高中生该来的地方。」（需要 胆量 Lv3）', opts: [A('点无酒精饮料听大人聊天', { cost: 1000, time: 1, st: { charm: 2, know: 1 }, msg: '听了许多大人世界的故事。' })] },
   bank: { intro: 'ATM 屏幕亮着。', opts: [A('查询余额', { msg: '余额和钱包里的一样多。' })] },
   relax: { intro: '欢迎，要放松一下吗？', opts: [A('按摩放松', { cost: 2000, time: 1, st: { kind: 1, guts: 1 }, msg: '全身的疲劳一扫而空。' })] },
   music: { intro: '店里放着爵士乐。', opts: [A('试听唱片', { time: 1, st: { charm: 1, dex: 1 }, msg: '沉浸在音乐里，节奏感变好了。' }), A('买爵士唱片', { cost: 1800, item: 'cd' })] },
-  shrine: { intro: '庄严的气氛让人不由得挺直了背。', opts: [A('投币参拜', { cost: 100, flag: 'prayed', st: { kind: 1 }, msg: '双手合十，许了个愿。' }), A('抽签', { cost: 100, omikuji: true }), A('求御守', { cost: 800, item: 'omamori' })] },
+  shrine: { intro: '庄严的气氛让人不由得挺直了背。', opts: [A('投币参拜', { cost: 100, flag: 'prayed', st: { kind: 1 }, msg: '双手合十，许了个愿。' }), A('抽签', { cost: 100, omikuji: true }), A('帮忙打扫神社', { need: ['kind', 2], time: 1, st: { kind: 3 }, money: 1000, msg: '扫完落叶，神主塞给你一个红包。' }), A('求御守', { cost: 800, item: 'omamori' })] },
   gacha: { intro: '一排扭蛋机闪闪发光。', opts: [A('扭一次（东京名物系列）', { cost: 300, sp: 'gacha' })] },
   sell: { intro: '高价收购中古商品！', opts: [A('卖掉收藏品', { sp: 'sell' })] },
   rent: { intro: 'docomo 共享单车停车点。', opts: [A('租一辆共享单车', { cost: 165, sp: 'rent' })] },
@@ -106,7 +116,7 @@ export const ACTS = {
   crepe: { intro: '甜甜的香味飘了过来。', meal: true, opts: [A('买可丽饼', { cost: 550, item: 'crepe', st: { charm: 1 }, msg: '草莓奶油可丽饼，拍照也好看。' })] },
   stall: { intro: '「来来来，刚出锅的！」', meal: true, opts: [A('吃点小吃', { cost: 500, st: { guts: 1 }, msg: '站着吃完，热乎乎的。' }), A('买鲷鱼烧', { cost: 300, item: 'taiyaki' })] },
   pachinko: { intro: '震耳欲聋的钢珠声。', deny: '「未成年人禁止入内。」', need: ['guts', 99], opts: [] },
-  art: { intro: '', opts: [A('仔细欣赏', { st: { know: 0 }, msg: '驻足欣赏了一会儿。' })] },
+  art: { intro: '', opts: [A('仔细欣赏', { st: { know: 1 }, msg: '驻足欣赏了一会儿，若有所悟。' })] },
   look: { intro: '', opts: [A('从外面看看', { msg: '看了看，没什么特别要办的事。' })] },
   dept: { intro: '欢迎光临。', opts: [A('逛逛服装楼层', { sp: 'outfit' }), A('买伴手礼点心', { cost: 600, item: 'sweets' }), A('在屋顶花园休息', { time: 1, st: { kind: 1, know: 1 }, msg: '在屋顶眺望东京的街景。' })] },
 };
@@ -122,7 +132,12 @@ export class Game {
   date() { const d = new Date(2016, 3, 9 + this.s.day); return { m: d.getMonth() + 1, d: d.getDate(), wd: WD[d.getDay()] }; }
   rank(id) { return this.s.ranks[id] || 0; }
   lmCount(d) { let n = 0; for (const f of this.found) if (!d || f.startsWith(d + ':')) n++; return n; }
-  addStats(st) { const ups = []; for (const k in st) { if (!st[k]) continue; const b = this.lv(k); this.s.stats[k] += st[k]; ups.push({ k, n: st[k], up: this.lv(k) > b }); } return ups; }
+  title(k) { return TITLES[k][this.lv(k) - 1]; }
+  // 每天有一项属性是加成日（获得量 ×2）
+  bonusStat(day = this.s.day) { const ks = Object.keys(STATS); return ks[(day * 7 + 3 + (day >> 2)) % ks.length]; }
+  addStats(st) { const ups = [], bk = this.bonusStat(); for (const k in st) { if (!st[k]) continue; const b = this.lv(k), n = st[k] * (k === bk ? 2 : 1); this.s.stats[k] += n; ups.push({ k, n, bonus: k === bk, up: this.lv(k) > b, lv: this.lv(k) }); } return ups; }
+  disc(cost) { return Math.round(cost * (1 - (this.lv('charm') - 1) * 0.03) / 10) * 10; }
+  wage(n) { return Math.round(n * (1 + (this.lv('dex') - 1) * 0.05) / 10) * 10; }
   reqOk(r) {
     if (!r) return true;
     if (r.stat) return this.lv(r.stat[0]) >= r.stat[1];

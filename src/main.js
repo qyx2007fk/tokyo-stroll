@@ -188,7 +188,7 @@ async function passTime(n) {
   const nd = game.s.period + n > 3;
   await ui.fade(async () => { game.advance(n); applyEnv(true); }, nd ? '翌日' : PERIODS[(game.s.period + n) % 4]);
   endRental();
-  const d = game.date(); if (nd) ui.banner(`${d.m}/${d.d}`, `周${d.wd} · ${PERIODS[game.s.period]}`, '新的一天开始了');
+  const d = game.date(); if (nd) ui.banner(`${d.m}/${d.d}`, `周${d.wd} · ${PERIODS[game.s.period]}`, `今日加成：${STATS[game.bonusStat()]} ×2`);
 }
 function give(o) {
   if (o.cost) { game.s.money -= o.cost; ui.toast(`¥ <b>-${o.cost}</b>`); }
@@ -203,11 +203,13 @@ async function visit(p) {
   if (act.night && game.s.period < 2) { await ui.say('', `「${p.n}」还没开始营业。（傍晚以后再来吧）`); return; }
   if (act.need && game.lv(act.need[0]) < act.need[1]) { sfx.deny(); await ui.say('', act.deny); return; }
   for (;;) {
-    const opts = act.opts.map(o => ({ l: o.l, off: (o.cost || 0) > game.s.money, sub: [o.cost ? `¥${o.cost}` : '', o.earn ? `+¥${o.earn}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }));
+    const lock = o => (o.need && game.lv(o.need[0]) < o.need[1]) || (o.night && game.s.period < 2);
+    const opts = act.opts.map(o => { const c = o.cost ? game.disc(o.cost) : 0; return { l: (o.need ? '★ ' : '') + o.l, off: c > game.s.money || lock(o), sub: lock(o) ? (o.need && game.lv(o.need[0]) < o.need[1] ? `需要 ${STATS[o.need[0]]} Lv${o.need[1]}` : '傍晚以后') : [c ? `¥${c}${c < o.cost ? `（原价${o.cost}）` : ''}` : '', o.earn ? `+¥${game.wage(o.earn)}` : '', o.money ? `+¥${o.money}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }; });
     const i = await ui.choose(p.n, kind.zh + (p.e ? ' · ' + p.e : '') + (act.intro ? ' — ' + act.intro : ''), opts);
     if (i < 0) return; const o = act.opts[i];
     if (o.sp) { give({ cost: o.cost }); const r = await special(o.sp, p); game.save(); if (r === 'leave') return; continue; }
-    give(o); let st = o.st ? { ...o.st } : {};
+    give({ ...o, cost: o.cost && game.disc(o.cost), earn: o.earn && game.wage(o.earn) }); let st = o.st ? { ...o.st } : {};
+    if (st.know && o.time) st.know += Math.floor((game.lv('know') - 1) / 2);
     if (act.meal && o.cost && !game.s.gourmet.includes(p.n)) { game.s.gourmet.push(p.n); ui.toast(`美食手帐 +1　<b>${p.n}</b>`, true); if (game.s.gourmet.length % 5 === 0) st.charm = (st.charm || 0) + 1; }
     if (o.rnd) { const ks = Object.keys(STATS); st[ks[Math.floor(Math.random() * ks.length)]] = o.rnd; }
     if (o.omikuji) {
@@ -257,7 +259,8 @@ async function station(p) {
   }
 }
 // ---------- 金钱玩法 ----------
-const SELL = { figure: 1500, cd: 800, book: 200, flower: 300, omamori: 400 }; for (const k of PLUSH) SELL[k] = 350;
+const SELL0 = { figure: 1500, cd: 800, book: 200, flower: 300, omamori: 400 }; for (const k of PLUSH) SELL0[k] = 350;
+const SELL = new Proxy(SELL0, { get: (t, k) => t[k] && Math.round(t[k] * (1 + (game.lv('guts') - 1) * 0.1) / 10) * 10 });
 const pickW = arr => { let t = arr.reduce((a, x) => a + x[1], 0) * Math.random(); for (const x of arr) if ((t -= x[1]) <= 0) return x; return arr[0]; };
 async function special(sp, p) {
   const s = game.s;
@@ -280,18 +283,18 @@ async function special(sp, p) {
   } else if (sp === 'sell') {
     for (;;) {
       const it = Object.keys(s.items).filter(k => s.items[k] > 0 && SELL[k]), dup = GACHA.filter(([n]) => (s.gacha[n] || 0) > 1);
-      const opts = it.map(k => ({ l: `卖出 ${ITEMS[k]}`, sub: `持有 ${s.items[k]} · ¥${SELL[k]}` })); if (dup.length) opts.push({ l: '卖出重复的扭蛋', sub: `${dup.reduce((a, [n]) => a + s.gacha[n] - 1, 0)} 个 · 每个 ¥120` });
+      const opts = it.map(k => ({ l: `卖出 ${ITEMS[k]}`, sub: `持有 ${s.items[k]} · ¥${SELL[k]}` })); if (dup.length) opts.push({ l: '卖出重复的扭蛋', sub: `${dup.reduce((a, [n]) => a + s.gacha[n] - 1, 0)} 个 · 每个 ¥${Math.round(120 * (1 + (game.lv('guts') - 1) * 0.1))}` });
       if (!opts.length) { await ui.say('店员', '「现在没有可以收购的东西呢。手办、唱片、布偶都可以拿来哦。」'); return; }
       const i = await ui.choose(p.n, '收购价一览', opts); if (i < 0) return;
-      if (i < it.length) { s.items[it[i]]--; give({ money: SELL[it[i]] }); } else { let m = 0; for (const [n] of dup) { m += (s.gacha[n] - 1) * 120; s.gacha[n] = 1; } give({ money: m }); }
+      if (i < it.length) { s.items[it[i]]--; give({ money: SELL[it[i]] }); } else { let m = 0; for (const [n] of dup) { m += (s.gacha[n] - 1) * Math.round(120 * (1 + (game.lv('guts') - 1) * 0.1)); s.gacha[n] = 1; } give({ money: m }); }
     }
   } else if (sp === 'outfit') {
     const act = p.kind.act, list = Object.entries(OUTFITS).filter(([k, o]) => k !== 'school' && (!o.shop || o.shop === act) && (!o.district || o.district === world.id) || s.outfits.includes(k));
     for (;;) {
-      const opts = list.map(([k, o]) => ({ l: (s.outfit === k ? '▶ ' : '') + o.zh, sub: s.outfits.includes(k) ? (s.outfit === k ? '穿着中' : '已拥有 · 换上') : `¥${o.price.toLocaleString()} · 魅力↑`, off: !s.outfits.includes(k) && s.money < o.price }));
+      const opts = list.map(([k, o]) => ({ l: (s.outfit === k ? '▶ ' : '') + o.zh, sub: s.outfits.includes(k) ? (s.outfit === k ? '穿着中' : '已拥有 · 换上') : `¥${game.disc(o.price).toLocaleString()} · 魅力↑`, off: !s.outfits.includes(k) && s.money < game.disc(o.price) }));
       const i = await ui.choose(p.n, '服装 · 买下后可随时在店里换装', opts); if (i < 0) return;
       const [k, o] = list[i];
-      if (!s.outfits.includes(k)) { give({ cost: o.price }); s.outfits.push(k); sfx.fanfare(); ui.toast(`购入 <b>${o.zh}</b>`, true); if (o.charm) ui.statUps(game.addStats({ charm: o.charm })); }
+      if (!s.outfits.includes(k)) { give({ cost: game.disc(o.price) }); s.outfits.push(k); sfx.fanfare(); ui.toast(`购入 <b>${o.zh}</b>`, true); if (o.charm) ui.statUps(game.addStats({ charm: o.charm })); }
       s.outfit = k; await ui.fade(async () => applyOutfit(), '着替え');
     }
   } else if (sp === 'buybike') {
@@ -312,7 +315,7 @@ async function talkConfidant(c) {
     if (i < 0) return;
     if (i === 1) {
       const j = await ui.choose('送礼物', `要送给${c.name}什么？`, gifts.map(k => ({ l: ITEMS[k], sub: `持有 ${game.s.items[k]}` }))); if (j < 0) return;
-      const k = gifts[j], like = (LIKES[c.id] || []).includes(k); game.s.items[k]--; game.s.aff[c.id] = (game.s.aff[c.id] || 0) + (like ? 2 : 1);
+      const k = gifts[j], like = (LIKES[c.id] || []).includes(k); game.s.items[k]--; game.s.aff[c.id] = (game.s.aff[c.id] || 0) + (like ? 2 : 1) + (game.lv('kind') >= 3 ? 1 : 0);
       await ui.say(who, like ? `诶，${ITEMS[k]}！你怎么知道我喜欢这个？谢谢你！` : `${ITEMS[k]}？……谢谢，我收下了。`);
       ui.toast(`${c.name} 的好感${like ? '大幅' : ''}上升`, true); ui.statUps(game.addStats({ kind: like ? 2 : 1 })); return;
     }
@@ -323,7 +326,7 @@ async function talkConfidant(c) {
   for (const l of rk.lines) await ui.say(who, l);
   game.s.ranks[c.id] = r + 1; sfx.fanfare(); ui.toast(`${c.arcana} · ${c.name}　RANK <b>${r + 1}</b>${r + 1 >= c.ranks.length ? ' MAX' : ''}`, true);
   const rw = rk.reward || {}, st = {}; for (const k in rw) if (k !== 'money') st[k] = rw[k];
-  if (rw.money) give({ money: rw.money }); ui.statUps(game.addStats(st));
+  const kb = (game.lv('kind') - 1) * 300; if (rw.money || kb) give({ money: (rw.money || 0) + kb }); ui.statUps(game.addStats(st));
   if (r > 0) await passTime(1);
   if (!game.s.flags.ending && CONFIDANTS.every(x => game.rank(x.id) >= x.ranks.length)) {
     game.s.flags.ending = 1; ui.banner('TOKYO MASTER', '東京の達人', '与所有协助人的羁绊已达到 MAX');
@@ -383,7 +386,7 @@ function frame(now) {
     if ((lmT -= dt) <= 0 && !busy) {
       lmT = 0.3;
       for (const p of world.poisNear(player.pos.x, player.pos.z, 15)) if (p.lm && !game.found.has(p.id)) {
-        game.found.add(p.id); game.s.money += 300; sfx.fanfare(); ui.toast(`地标打卡：<b>${p.n}</b>　¥+300`, true); world.refreshSign(p);
+        const lmb = 300 + (game.lv('know') - 1) * 100; game.found.add(p.id); game.s.money += lmb; sfx.fanfare(); ui.toast(`地标打卡：<b>${p.n}</b>　¥+${lmb}`, true); world.refreshSign(p);
         if (game.found.size % 4 === 0) ui.statUps(game.addStats({ know: 1 })); game.save();
       }
     }

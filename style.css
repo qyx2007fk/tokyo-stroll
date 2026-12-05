@@ -173,3 +173,22 @@ body.touch #help{display:none}
 #rd-skip{color:#fff;opacity:.6;text-align:right;margin-top:8px;font-size:13px}
 #ride.in{animation:pzIn .3s cubic-bezier(.76,0,.24,1) both}
 #ride.out{animation:pzOut .25s cubic-bezier(.76,0,.24,1) both}
+
+/* 属性升级切入 */
+#rankup{position:fixed;inset:0;pointer-events:none;z-index:60;display:none;overflow:hidden}
+#rankup.show{display:block}
+#rankup .ru-bg{position:absolute;left:-10%;right:-10%;top:28%;height:44%;background:#e60012;transform:skewY(-7deg) scaleX(0);transform-origin:left;box-shadow:0 0 0 10px #111,0 0 0 16px #fff}
+#rankup.show .ru-bg{animation:ruBg 3s cubic-bezier(.2,.9,.2,1) forwards}
+#rankup .ru-in{position:absolute;left:0;right:0;top:31%;text-align:center;color:#fff;font-weight:900;font-style:italic;transform:rotate(-7deg)}
+#rankup.show .ru-in{animation:ruIn 3s cubic-bezier(.2,.9,.2,1) forwards}
+.ru-top{display:inline-block;background:#111;color:#ffd84a;padding:2px 18px;font-size:22px;letter-spacing:4px;transform:skewX(-12deg)}
+#ru-stat{font-size:88px;line-height:1;text-shadow:6px 6px 0 #111;letter-spacing:6px}
+.ru-row{font-size:30px;margin-top:4px}.ru-row span{display:inline-block;background:#fff;color:#111;padding:0 14px;margin:0 6px;transform:skewX(-12deg)}#ru-title{background:#111!important;color:#fff!important}
+#ru-pips{margin-top:10px}#ru-pips i{display:inline-block;width:26px;height:26px;margin:0 4px;background:#5a0008;border:3px solid #111;transform:rotate(45deg)}#ru-pips i.on{background:#fff}#ru-pips i.new{background:#ffd84a;animation:ruPip .5s .6s 3 alternate}
+#ru-perk{margin-top:10px;font-size:16px;font-style:normal;background:rgba(0,0,0,.55);display:inline-block;padding:4px 14px}
+@keyframes ruBg{0%{transform:skewY(-7deg) scaleX(0)}12%{transform:skewY(-7deg) scaleX(1)}85%{transform:skewY(-7deg) scaleX(1);opacity:1}100%{transform:skewY(-7deg) scaleX(1) translateX(110%);opacity:0}}
+@keyframes ruIn{0%,8%{opacity:0;transform:rotate(-7deg) translateX(-60%)}18%{opacity:1;transform:rotate(-7deg) translateX(2%)}24%,85%{opacity:1;transform:rotate(-7deg) translateX(0)}100%{opacity:0;transform:rotate(-7deg) translateX(40%)}}
+@keyframes ruPip{to{transform:rotate(45deg) scale(1.35)}}
+.stwrap{display:flex;gap:14px;align-items:center;flex-wrap:wrap}#radar{width:220px;height:220px;flex:none}.stlist{flex:1;min-width:260px}
+.stat small{display:block;color:#bbb;font-size:12px;margin-top:2px}.stat small i{color:#888}.stat u{text-decoration:none;background:#ffd84a;color:#111;font-size:11px;font-weight:900;padding:0 6px;margin-left:6px}.stat.bonus span{color:#ffd84a}
+.stat{flex-wrap:wrap}.stat small{flex-basis:100%}

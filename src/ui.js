@@ -1,4 +1,4 @@
-import { STATS, PERIODS, ITEMS, DISTRICTS, CONFIDANTS, OUTFITS, GACHA } from './game.js';
+import { STATS, PERIODS, ITEMS, DISTRICTS, CONFIDANTS, OUTFITS, GACHA, TITLES, PERKS, STAT_DESC } from './game.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -63,7 +63,32 @@ export class UI {
     return false;
   }
   toast(html, gold) { const d = document.createElement('div'); d.innerHTML = html; if (gold) d.className = 'gold'; $('toasts').appendChild(d); setTimeout(() => d.remove(), 3600); }
-  statUps(ups) { for (const u of ups) { this.toast(`♪ ${STATS[u.k]} <b>+${u.n}</b>`); if (u.up) { this.toast(`${STATS[u.k]} 等级提升！`, true); this.sfx.fanfare(); } } if (ups.length) this.sfx.up(); }
+  statUps(ups) {
+    for (const u of ups) { this.toast(`♪ ${STATS[u.k]} <b>+${u.n}</b>${u.bonus ? '　<small>加成日 ×2</small>' : ''}`); if (u.up) this.rankUp(u.k, u.lv); }
+    if (ups.length) this.sfx.up();
+  }
+  // P5 风格属性升级切入
+  rankUp(k, lv) {
+    (this._ru || (this._ru = [])).push([k, lv]); if (this._ruBusy) return; this._ruBusy = true;
+    const next = () => {
+      const q = this._ru.shift(); if (!q) { this._ruBusy = false; return; }
+      const [k, lv] = q, el = $('rankup');
+      $('ru-stat').textContent = STATS[k]; $('ru-lv').textContent = 'Lv ' + lv; $('ru-title').textContent = TITLES[k][lv - 1]; $('ru-perk').textContent = PERKS[k](lv);
+      $('ru-pips').innerHTML = [1, 2, 3, 4, 5].map(i => `<i class="${i <= lv ? 'on' : ''}${i === lv ? ' new' : ''}"></i>`).join('');
+      el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); this.sfx.fanfare();
+      setTimeout(() => { el.classList.remove('show'); next(); }, 3000);
+    };
+    next();
+  }
+  radar(cv, game) {
+    const g = cv.getContext('2d'), W = cv.width, c = W / 2, R = W * 0.36, ks = Object.keys(STATS), pt = (i, r) => [c + Math.sin(i / 5 * Math.PI * 2) * r, c - Math.cos(i / 5 * Math.PI * 2) * r];
+    g.clearRect(0, 0, W, W); g.lineJoin = 'round';
+    for (let l = 5; l >= 1; l--) { g.beginPath(); ks.forEach((_, i) => { const [x, y] = pt(i, R * l / 5); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = l % 2 ? '#1b1b1f' : '#26262c'; g.fill(); g.strokeStyle = '#444'; g.lineWidth = 1; g.stroke(); }
+    g.beginPath(); ks.forEach((k, i) => { const v = Math.min(5, game.lv(k) - 1 + game.lvProgress(k) * (game.lv(k) < 5 ? 1 : 0) + (game.lv(k) >= 5 ? 1 : 0)), [x, y] = pt(i, R * Math.max(0.35, v) / 5); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+    g.fillStyle = 'rgba(230,0,18,.75)'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
+    const bk = game.bonusStat(); g.textAlign = 'center'; g.textBaseline = 'middle';
+    ks.forEach((k, i) => { const [x, y] = pt(i, R + W * 0.09); g.save(); g.translate(x, y); g.rotate(-0.08); g.fillStyle = k === bk ? '#ffd84a' : '#fff'; g.fillRect(-W * 0.11, -W * 0.05, W * 0.22, W * 0.1); g.fillStyle = '#111'; g.font = `900 ${W * 0.05}px sans-serif`; g.fillText(STATS[k] + ' ' + game.lv(k), 0, 0); g.restore(); });
+  }
   banner(en, zh, sub) { const b = $('banner'); $('bn-en').textContent = en; $('bn-zh').textContent = zh; $('bn-sub').textContent = sub || ''; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
   async fade(fn, text = '') {
     const f = $('fade'), t = $('fade-t'), wait = ms => new Promise(r => setTimeout(r, ms)); t.textContent = text; this.modal++; f.classList.remove('off'); void f.offsetWidth; f.classList.add('on'); this.sfx.swish?.();
@@ -110,7 +135,10 @@ export class UI {
     const d = game.date(); let h = '';
     if (t === 0) {
       h = `<h2>${d.m}月${d.d}日 周${d.wd} · ${PERIODS[game.s.period]}　¥${game.s.money.toLocaleString()}</h2>`;
-      for (const k in STATS) h += `<div class="stat"><span>${STATS[k]}</span><em>Lv ${game.lv(k)}</em><div class="bar"><b style="width:${Math.round(game.lvProgress(k) * 100)}%"></b></div></div>`;
+      const bk = game.bonusStat(), tot = Object.keys(STATS).reduce((a, k) => a + game.lv(k), 0);
+      h += `<div class="stwrap"><canvas id="radar" width="360" height="360"></canvas><div class="stlist">`;
+      for (const k in STATS) { const l = game.lv(k); h += `<div class="stat${k === bk ? ' bonus' : ''}"><span>${STATS[k]}</span><em>Lv ${l} · ${TITLES[k][l - 1]}</em>${k === bk ? '<u>今日 ×2</u>' : ''}<div class="bar"><b style="width:${Math.round(game.lvProgress(k) * 100)}%"></b></div><small>${PERKS[k](l)}${l < 5 ? `　下一级：${TITLES[k][l]}` : '　MAX'}　<i>${STAT_DESC[k]}</i></small></div>`; }
+      h += `</div></div><div class="card"><b>人格总评</b> ${tot >= 25 ? '传说中的高中生' : tot >= 20 ? '全能型' : tot >= 15 ? '小有名气' : tot >= 10 ? '渐入佳境' : '初来乍到'}（总等级 ${tot}/25）　<b>今日加成</b> ${STATS[bk]}（相关活动属性 ×2）</div>`;
       const it = Object.keys(game.s.items).filter(k => game.s.items[k] > 0).map(k => `${ITEMS[k]} ×${game.s.items[k]}`);
       h += `<div class="card"><b>随身物品</b><br>${it.length ? it.join('　') : '空空如也'}</div><div class="card"><b>步行距离</b> ${(game.s.steps / 1000).toFixed(2)} km　<b>地标打卡</b> ${game.found.size} 处</div>`;
     } else if (t === 1) {
@@ -135,6 +163,7 @@ export class UI {
       <div class="card"><small>地图数据 © OpenStreetMap contributors (ODbL)。本作为同人致敬作品，与 ATLUS / SEGA 无关。</small></div>`;
     }
     body.innerHTML = h;
+    if (t === 0) this.radar($('radar'), game);
     if (t === 3) {
       const g = $('bigmap').getContext('2d'), sc = world.mapScale, P = (x, z, c, r) => { g.fillStyle = c; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.arc((x + 500) * sc, (z + 500) * sc, r, 0, 7); g.fill(); g.stroke(); };
       g.drawImage(world.mapCanvas, 0, 0);

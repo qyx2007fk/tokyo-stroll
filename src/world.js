@@ -78,6 +78,27 @@ function deck(acc, pts, w, y, th, col) {
     acc.quad([b[0], y0, b[1]], [c[0], y0, c[1]], [c[0], y, c[1]], [b[0], y, b[1]], [-1, 0, 0], col);
   }
 }
+// pts: [x, z, top, bottom]
+function deck3(acc, pts, w, col, colSide) {
+  const [L, R] = sides(pts, w);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const t0 = pts[i][2], t1 = pts[i + 1][2], b0 = pts[i][3], b1 = pts[i + 1][3], a = L[i], b = R[i], c = R[i + 1], d = L[i + 1];
+    acc.quad([a[0], t0, a[1]], [b[0], t0, b[1]], [c[0], t1, c[1]], [d[0], t1, d[1]], [0, 1, 0], col);
+    if (b0 > 0.01 || b1 > 0.01) acc.quad([a[0], b0, a[1]], [b[0], b0, b[1]], [c[0], b1, c[1]], [d[0], b1, d[1]], [0, -1, 0], colSide);
+    const nx = a[0] - b[0], nz = a[1] - b[1], nl = Math.hypot(nx, nz) || 1;
+    acc.quad([a[0], b0, a[1]], [d[0], b1, d[1]], [d[0], t1, d[1]], [a[0], t0, a[1]], [nx / nl, 0, nz / nl], colSide);
+    acc.quad([b[0], b0, b[1]], [c[0], b1, c[1]], [c[0], t1, c[1]], [b[0], t0, b[1]], [-nx / nl, 0, -nz / nl], colSide);
+  }
+}
+// 沿 [x,z,y] 折线铺带；off>0 时铺左右两条（钢轨），step>0 时改为横向枕木
+function ribbon3(acc, pts, w, dy, col, off = 0, step = 0) {
+  if (step) { for (const q of along(pts, step)) { const y = hAt(pts, q) + dy, nx = -q.tz, nz = q.tx, hx = nx * off * 0.75, hz = nz * off * 0.75, ax = q.tx * w / 2, az = q.tz * w / 2; acc.quad([q.x - hx - ax, y, q.z - hz - az], [q.x + hx - ax, y, q.z + hz - az], [q.x + hx + ax, y, q.z + hz + az], [q.x - hx + ax, y, q.z - hz + az], [0, 1, 0], col); } return; }
+  const lines = off ? sides(pts, off) : [pts];
+  for (const ln of lines) { const [L, R] = sides(ln, w); for (let i = 0; i < pts.length - 1; i++) { const y0 = pts[i][2] + dy, y1 = pts[i + 1][2] + dy; acc.quad([L[i][0], y0, L[i][1]], [R[i][0], y0, R[i][1]], [R[i + 1][0], y1, R[i + 1][1]], [L[i + 1][0], y1, L[i + 1][1]], [0, 1, 0], col); } }
+}
+// along() 产出点处的插值高度
+function hAt(pts, q) { let best = 1e9, y = 0; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], ll = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((q.x - a[0]) * dx + (q.z - a[1]) * dz) / ll)); const d = Math.hypot(a[0] + dx * t - q.x, a[1] + dz * t - q.z); if (d < best) { best = d; y = a[2] + (b[2] - a[2]) * t; } } return y; }
+function mergeBoxes(list) { const acc = new Acc(), c = new THREE.Color(1, 1, 1); for (const [sx, sy, sz, x, y, z] of list) acc.box(x, z, sx, sz, y - sy / 2, y + sy / 2, c); return acc.build(); }
 function* along(pts, step, start = step / 2) {
   let acc = start;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -406,48 +427,101 @@ export class District {
   // ---------- 铁路与电车 ----------
   buildRail() {
     const st = this.struct, C = s => new THREE.Color(s), rails = this.d.rail || [];
-    const bal = new Acc();
-    for (const r of rails) {
-      if (r.br) { deck(st, r.p, 4.2, 6.6, 1, C('#a7a59d')); for (const q of along(r.p, 24)) st.box(q.x, q.z, 1.4, 1.4, 0, 5.6, C('#b3b0a8')); }
-      else ribbon(bal, r.p, 3.8, 0, C('#6b6258'));
-    }
-    this.add(bal.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })), { order: -6 });
-    // 串联轨道
+    const HL = l => 6.8 * Math.pow(Math.max(1, l), 0.72), tgt = r => r.br ? HL(r.l || 1) : r.bp ? null : (r.e || r.l > 0) ? 3.2 : 0;
+    // 串联相连的轨道段，逐段记录目标高度
     const key = p => p[0] + ',' + p[1], ends = new Map(), used = new Set();
     rails.forEach((r, i) => { for (const e of [r.p[0], r.p[r.p.length - 1]]) { const k = key(e); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); } });
     const chains = [];
     rails.forEach((r, i) => {
       if (used.has(i)) return; used.add(i);
-      let pts = r.p.map(p => [p[0], p[1], r.br ? 7.1 : 0.25]);
+      let pts = r.p.slice(), et = r.p.slice(1).map(() => tgt(r)); const names = [r.n];
       for (let dir = 0; dir < 2; dir++) {
         for (;;) {
-          const end = pts[pts.length - 1], c = (ends.get(end[0] + ',' + end[1]) || []).find(j => !used.has(j));
+          const end = pts[pts.length - 1], c = (ends.get(key(end)) || []).find(j => !used.has(j));
           if (c === undefined) break; used.add(c);
-          let q = rails[c].p; if (key(q[0]) !== end[0] + ',' + end[1]) q = q.slice().reverse();
-          pts = pts.concat(q.slice(1).map(p => [p[0], p[1], rails[c].br ? 7.1 : 0.25]));
+          let q = rails[c].p; if (key(q[0]) !== key(end)) q = q.slice().reverse();
+          pts = pts.concat(q.slice(1)); et = et.concat(q.slice(1).map(() => tgt(rails[c]))); names.push(rails[c].n);
         }
-        pts.reverse();
+        pts.reverse(); et.reverse();
       }
-      let len = 0; const cum = [0]; for (let k = 1; k < pts.length; k++) { len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); cum.push(len); }
-      if (len > 260) chains.push({ pts, cum, len });
+      // 加密到 ≤8m 一点
+      const P = [pts[0]], E = [];
+      for (let k = 0; k < pts.length - 1; k++) {
+        const a = pts[k], b = pts[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8));
+        for (let j = 1; j <= n; j++) { P.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); E.push(et[k]); }
+      }
+      const n = P.length, cum = [0]; for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+      // 点目标 = 相邻边目标的较大者
+      let T = P.map((_, k) => { const a = E[k - 1], b = E[k], v = [a, b].filter(x => x !== null && x !== undefined); return v.length ? Math.max(...v) : null; });
+      // 未知段（穿越建筑）按两端插值
+      const known = T.map((v, k) => v === null ? -1 : k).filter(k => k >= 0);
+      if (!known.length) T = T.map(() => 0);
+      else T = T.map((v, k) => { if (v !== null) return v; let lo = -1, hi = -1; for (const j of known) { if (j < k) lo = j; else { hi = j; break; } } if (lo < 0) return T[hi]; if (hi < 0) return T[lo]; return T[lo] + (T[hi] - T[lo]) * (cum[k] - cum[lo]) / (cum[hi] - cum[lo]); });
+      // 两段高架之间的短地面段连成高架
+      for (let k = 0; k < n;) {
+        if (T[k] >= 1) { k++; continue; }
+        let j = k; while (j < n && T[j] < 1) j++;
+        if (k > 0 && j < n && cum[j] - cum[k - 1] < 240) for (let m = k; m < j; m++) T[m] = T[k - 1] + (T[j] - T[k - 1]) * (cum[m] - cum[k - 1]) / (cum[j] - cum[k - 1]);
+        k = j;
+      }
+      // 坡度限制：高架两端以 5.5% 坡度落地
+      const G = 0.055, h = T.slice();
+      for (let k = 1; k < n; k++) h[k] = Math.max(h[k], h[k - 1] - G * (cum[k] - cum[k - 1]));
+      for (let k = n - 2; k >= 0; k--) h[k] = Math.max(h[k], h[k + 1] - G * (cum[k + 1] - cum[k]));
+      const p3 = P.map((q, k) => [q[0], q[1], h[k] < 0.15 ? 0 : h[k]]);
+      const nm = names.find(s => s) || '';
+      chains.push({ pts: p3, cum, len: cum[n - 1], name: nm });
     });
+    // 几何：地面道床 / 高架桥面+桥墩+护栏 / 低路堤
+    const bal = new Acc(), BAL = C('#6b6258'), GRV = C('#7a7268'), CON = C('#b1aea6'), CON2 = C('#9c9990'), RAIL = C('#55575c'), SLP = C('#5a5148');
+    const walls = [];
+    const lift = (pts, dy) => pts.map(q => [q[0], q[1], q[2] + dy]);
+    for (const ch of chains) {
+      const P = ch.pts; let k = 0;
+      while (k < P.length - 1) {
+        const up = P[k][2] > 0 || P[k + 1][2] > 0; let j = k + 1;
+        while (j < P.length - 1 && ((P[j][2] > 0 || P[j + 1][2] > 0) === up)) j++;
+        const run = P.slice(k, j + 1);
+        if (!up) { ribbon(bal, run, 3.8, 0, BAL); ribbon(bal, run, 2.6, 0, GRV); ribbon3(st, run, 0.24, 0.02, SLP, 1.44, 3); }
+        else {
+          const r4 = run.map(q => [q[0], q[1], q[2] + 0.02, q[2] > 3.4 ? q[2] - 1.0 : 0]);
+          deck3(st, r4, 4.6, CON, CON2);
+          const [L, R] = sides(run, 4.6);
+          for (const e of [L, R]) deck3(st, e.map((q, i) => [q[0], q[1], run[i][2] + 0.8, run[i][2] + 0.02]), 0.2, CON, CON);
+          ribbon3(st, run, 2.8, 0.05, GRV);
+          for (const q of along(run, 18)) { const y = hAt(run, q); if (y > 3.6) st.box(q.x, q.z, 1.5, 1.5, 0, y - 1, CON2, Math.atan2(q.tx, q.tz)); }
+          // 低矮段（路堤/坡道）加碰撞
+          let a = -1; for (let i = 0; i <= run.length; i++) { const low = i < run.length && run[i][2] < 3.4; if (low && a < 0) a = i; if (!low && a >= 0) { if (i - a > 1) walls.push(run.slice(a, i)); a = -1; } }
+        }
+        ribbon3(st, run, 0.13, 0.2, RAIL, 1.44);
+        k = j;
+      }
+    }
+    this.add(bal.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })), { order: -6 });
+    for (const w of walls) { const [L, R] = sides(w, 4.8); this.addSolid(L.concat(R.reverse()), 3); }
+    // 列车：按线路名配色
     chains.sort((a, b) => b.len - a.len);
     this.trains = [];
-    const cols = { shibuya: 0x8fc31f, shinjuku: 0x8fc31f, akihabara: 0xffd400, asakusa: 0xff9500 };
-    const body = new THREE.BoxGeometry(2.9, 3.3, 19.4).translate(0, 1.95, 0), band = new THREE.BoxGeometry(2.94, 0.5, 19.42).translate(0, 1.5, 0), win = new THREE.BoxGeometry(2.96, 0.9, 17).translate(0, 2.55, 0);
-    const mBody = this.mat(new THREE.MeshLambertMaterial({ color: 0xd9dde0 })), mBand = this.mat(new THREE.MeshLambertMaterial({ color: cols[this.id] || 0x8fc31f }));
+    const LC = [[/山手/, 0x9acd32], [/中央線|中央本線|快速/, 0xf15a22], [/総武/, 0xffd400], [/京浜東北/, 0x00b2e5], [/埼京|りんかい/, 0x00ac9a], [/東海道|上野東京/, 0xf68b1e], [/常磐/, 0x1da15a], [/銀座/, 0xff9500], [/丸ノ内/, 0xf62e36], [/日比谷/, 0xb5b5ac], [/東横/, 0xda0442], [/田園都市/, 0x20a288], [/井の頭/, 0xdd0077], [/小田急/, 0x1e6eb9], [/京王/, 0xdd0077], [/西武/, 0x00a6bf], [/新幹線/, 0x1060c0], [/京成/, 0x005aaa], [/東武|スカイツリー/, 0x0f6cc3]];
+    const body = new THREE.BoxGeometry(2.9, 3.2, 19.4).translate(0, 2.05, 0), band = new THREE.BoxGeometry(2.94, 0.5, 19.42).translate(0, 1.55, 0), win = new THREE.BoxGeometry(2.96, 0.9, 17).translate(0, 2.65, 0);
+    const bog = mergeBoxes([[2.3, 0.6, 2.8, 0, 0.3, 6.6], [2.3, 0.6, 2.8, 0, 0.3, -6.6], [2.5, 0.25, 18.6, 0, 0.55, 0]]);
+    const mBody = this.mat(new THREE.MeshLambertMaterial({ color: 0xd9dde0 })), mBog = this.mat(new THREE.MeshLambertMaterial({ color: 0x2a2b2e }));
     this.trainWin = this.mat(new THREE.MeshLambertMaterial({ color: 0x26313b, emissive: 0xffe2a8, emissiveIntensity: 0 }));
-    chains.slice(0, 4).forEach((ch, ci) => {
+    const dflt = { shibuya: 0x9acd32, shinjuku: 0x9acd32, akihabara: 0xffd400, asakusa: 0x0f6cc3, ueno: 0x9acd32, harajuku: 0x9acd32, ginza: 0x9acd32 }, bandMats = new Map();
+    chains.filter(c => c.len > 260).slice(0, 5).forEach((ch, ci) => {
+      const col = (LC.find(([re]) => re.test(ch.name)) || [0, dflt[this.id] || 0x9acd32])[1];
+      if (!bandMats.has(col)) bandMats.set(col, this.mat(new THREE.MeshLambertMaterial({ color: col })));
       const cars = [];
-      for (let i = 0; i < 6; i++) { const g = new THREE.Group(); const b = new THREE.Mesh(body, mBody); b.castShadow = true; g.add(b, new THREE.Mesh(band, mBand), new THREE.Mesh(win, this.trainWin)); this.group.add(g); cars.push(g); }
+      for (let i = 0; i < 6; i++) { const g = new THREE.Group(); g.rotation.order = 'YXZ'; const b = new THREE.Mesh(body, mBody); b.castShadow = true; g.add(b, new THREE.Mesh(band, bandMats.get(col)), new THREE.Mesh(win, this.trainWin), new THREE.Mesh(bog, mBog)); this.group.add(g); cars.push(g); }
       this.trains.push({ ch, cars, s: ci * 170, dir: ci % 2 ? -1 : 1, wait: ci * 6 });
     });
+    this.railChains = chains;
   }
   railPoint(ch, s, out) {
     if (s < 0 || s > ch.len) return false;
     let lo = 0, hi = ch.cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ch.cum[m] <= s) lo = m; else hi = m; }
-    const a = ch.pts[lo], b = ch.pts[hi], t = (s - ch.cum[lo]) / (ch.cum[hi] - ch.cum[lo] || 1);
-    out.set(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t, a[1] + (b[1] - a[1]) * t); out.yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    const a = ch.pts[lo], b = ch.pts[hi], L = ch.cum[hi] - ch.cum[lo] || 1, t = (s - ch.cum[lo]) / L;
+    out.set(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t + 0.2, a[1] + (b[1] - a[1]) * t); out.yaw = Math.atan2(b[0] - a[0], b[1] - a[1]); out.pitch = -Math.atan2(b[2] - a[2], L);
     return true;
   }
 
@@ -468,7 +542,7 @@ export class District {
     for (const p of d.g || []) {
       const a = Math.abs(polyArea(p.p)); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (const q of p.p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
-      for (let i = 0, n = Math.min(40, a / 70); i < n; i++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0); if (inPoly(p.p, x, z) && !this.inBuilding(x, z)) trees.push({ x, z }); }
+      for (let i = 0, n = Math.min(40, a / 70); i < n; i++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0); if (inPoly(p.p, x, z) && !this.inBuilding(x, z)) trees.push({ x, z, park: 1 }); }
     }
     const pole = C('#5c6066'), dark = C('#2a2d30'), poles = [], bushes = [], wires = [];
     // 电线杆与电线（小路）、绿化带灌木（大路）
@@ -533,10 +607,11 @@ export class District {
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.computeVertexNormals();
     const trunk = inst(tg, new THREE.MeshLambertMaterial({ color: 0x5f4330 }), trees.length, true), leaf = inst(lg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length, true);
     const bush = inst(new THREE.IcosahedronGeometry(0.62, 1).scale(1.25, 0.8, 1).translate(0, 0.42, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), bushes.length, true);
-    const sakura = this.id === 'asakusa', lc = new THREE.Color();
+    this._tree = { tg, lg, inst };
+    const sk = /asakusa|ueno/.test(this.id) ? 0.6 : 0, lc = new THREE.Color();
     trees.forEach((t, i) => {
       const s = 0.8 + rand() * 0.6; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.set(s, s * (0.9 + rand() * 0.3), s); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix); leaf.setMatrixAt(i, dm.matrix);
-      if (sakura && rand() < 0.6) lc.setHSL(0.93, 0.7, 0.8 + rand() * 0.08); else lc.setHSL(0.26 + rand() * 0.09, 0.45, 0.3 + rand() * 0.13);
+      if (rand() < (t.sakura ? 1 : Math.max(sk, t.park ? 0.5 : 0.12))) lc.setHSL(0.94 + rand() * 0.03, 0.75, 0.8 + rand() * 0.08); else lc.setHSL(0.26 + rand() * 0.09, 0.45, 0.3 + rand() * 0.13);
       leaf.setColorAt(i, lc);
     });
     bushes.forEach((t, i) => { dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.setScalar(t.s); dm.updateMatrix(); bush.setMatrixAt(i, dm.matrix); lc.setHSL(0.28 + rand() * 0.06, 0.42, 0.24 + rand() * 0.1); bush.setColorAt(i, lc); });
@@ -553,6 +628,35 @@ export class District {
       harajuku: ['crepe', 'planter', 'bench', 'bikes', 'aframe', 'vend'], ginza: ['planter', 'parasol', 'bench', 'parasol'], shinjuku: ['vend', 'bikes', 'aframe', 'nobori', 'truck', 'planter'], shibuya: ['truck', 'planter', 'bikes', 'parasol', 'vend', 'aframe'] }[id] || ['planter', 'bench'];
     const dark = C('#2b2d31'), wood = C('#8a5a34'), solid = (x, z, w, dd, rt) => { const c = Math.cos(rt), sn = Math.sin(rt), P = [[-w / 2, -dd / 2], [w / 2, -dd / 2], [w / 2, dd / 2], [-w / 2, dd / 2]].map(([a, b]) => [x + a * c - b * sn, z + a * sn + b * c]); this.addSolid(P, 2); };
     const bike = (x, z, rt, col) => { const c = Math.cos(rt), sn = Math.sin(rt); for (const o of [-0.5, 0.5]) st.box(x + c * 0 - sn * o, z + sn * 0 + c * o, 0.06, 0.6, 0.05, 0.65, dark, rt); st.box(x, z, 0.06, 1.0, 0.45, 0.52, col, rt); st.box(x - sn * 0.35, z + c * 0.35, 0.5, 0.05, 0.8, 0.85, dark, rt); st.box(x + sn * 0.25, z - c * 0.25, 0.18, 0.26, 0.75, 0.82, dark, rt); st.box(x - sn * 0.55, z + c * 0.55, 0.34, 0.3, 0.6, 0.85, C('#b0b4b8'), rt); };
+    // 大块空地：口袋公园 / 投币停车场
+    this.pockets = []; this._pk = [];
+    const G = C('#7fb35e'), PAV = C('#c9bfae'), ASP = C('#5f6167'), WL = C('#f2f2f2'), YLW = C('#ffcf2e');
+    for (let x = -BOUND.x + 14; x < BOUND.x - 14; x += 22) for (let z = -BOUND.z + 14; z < BOUND.z - 14; z += 22) {
+      const px = x + (rand() - 0.5) * 6, pz = z + (rand() - 0.5) * 6;
+      if (this.inBuilding(px, pz) || onRoad(px, pz, 7.5) || !this.clearAt(px, pz, 7.5)) continue;
+      const rt = Math.round(rand() * 4) * Math.PI / 2 + (rand() - 0.5) * 0.2, c = Math.cos(rt), sn = Math.sin(rt), L = (a, b) => [px + a * c - b * sn, pz + a * sn + b * c];
+      const quad = (w, h, y, col, ox = 0, oz = 0) => { const P = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([a, b]) => L(a + ox, b + oz)); st.quad([P[0][0], y, P[0][1]], [P[1][0], y, P[1][1]], [P[2][0], y, P[2][1]], [P[3][0], y, P[3][1]], [0, 1, 0], col); };
+      if (rand() < 0.5) {
+        quad(12, 12, 0.04, PAV); quad(10.6, 10.6, 0.06, G); quad(2, 12, 0.08, PAV);
+        for (const [a, b] of [[-3.2, -3.2], [3.2, 3.2], [-3.2, 3.4], [3.4, -3]]) { const [tx, tz] = L(a, b); this._pk.push({ x: tx, z: tz, sakura: rand() < 0.7 }); }
+        for (const o of [-1.6, 1.6]) { const [bx, bz] = L(o, 0); st.box(bx, bz, 0.45, 1.6, 0.4, 0.48, wood, rt); }
+        const [sx, sz] = L(0, 5.2); st.box(sx, sz, 0.6, 0.6, 0, 0.9, C('#8a8e94'), rt); st.box(sx, sz, 0.08, 0.08, 0.9, 2.6, dark, rt); st.box(sx, sz, 1.6, 0.06, 1.9, 2.5, C('#2e7d32'), rt);
+        this.pockets.push({ x: px, z: pz, k: 'park' });
+      } else {
+        quad(13, 11, 0.04, ASP);
+        for (let i = 0; i <= 4; i++) quad(0.12, 4.6, 0.06, WL, -6 + i * 3, -2.6);
+        for (let i = 0; i <= 4; i++) quad(0.12, 4.6, 0.06, WL, -6 + i * 3, 2.6);
+        for (let i = 0; i < 4; i++) for (const sd of [-1, 1]) { if (rand() < 0.35) continue; const [cx, cz] = L(-4.5 + i * 3, sd * 2.6), col = C(['#f5f5f5', '#202226', '#9aa3ad', '#c62828', '#1e4f9a', '#e8e1d0'][Math.floor(rand() * 6)]);
+          st.box(cx, cz, 1.7, 4.2, 0.25, 1.05, col, rt); st.box(cx, cz - 0, 1.55, 2.2, 1.05, 1.6, C('#2b3540'), rt); st.box(cx, cz, 1.5, 2.0, 1.6, 1.66, col, rt); solid(cx, cz, 1.8, 4.3, rt); }
+        const [ppx, ppz] = L(6.2, -5); st.box(ppx, ppz, 0.12, 0.12, 0, 3.6, C('#888'), rt); st.box(ppx, ppz, 1.1, 0.2, 2.6, 3.7, YLW, rt); st.box(ppx, ppz, 0.6, 0.22, 2.85, 3.45, C('#111'), rt);
+        const [mx, mz] = L(-6.1, 5); st.box(mx, mz, 0.5, 0.4, 0, 1.3, C('#eeeeee'), rt); st.box(mx, mz, 0.52, 0.42, 1.0, 1.3, YLW, rt);
+        this.pockets.push({ x: px, z: pz, k: 'parking' });
+      }
+    }
+    if (this._pk.length) {
+      const { tg, lg, inst } = this._tree, dm = new THREE.Object3D(), lc = new THREE.Color(), tr = inst(tg, new THREE.MeshLambertMaterial({ color: 0x5f4330 }), this._pk.length, true), lf = inst(lg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), this._pk.length, true);
+      this._pk.forEach((t, i) => { const sc = 0.9 + rand() * 0.4; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.setScalar(sc); dm.updateMatrix(); tr.setMatrixAt(i, dm.matrix); lf.setMatrixAt(i, dm.matrix); if (t.sakura) lc.setHSL(0.94 + rand() * 0.03, 0.75, 0.82); else lc.setHSL(0.27 + rand() * 0.06, 0.45, 0.34); lf.setColorAt(i, lc); this.addSolid([[t.x - 0.3, t.z - 0.3], [t.x + 0.3, t.z - 0.3], [t.x + 0.3, t.z + 0.3], [t.x - 0.3, t.z + 0.3]], 3); });
+    }
     let n = 0;
     for (let x = -BOUND.x + 6; x < BOUND.x - 6; x += 7) for (let z = -BOUND.z + 6; z < BOUND.z - 6; z += 7) {
       const px = x + (rand() - 0.5) * 4, pz = z + (rand() - 0.5) * 4; if (rand() > 0.42) continue;
@@ -654,7 +758,7 @@ export class District {
   }
   refreshSign(p) { const s = this.signs.get(p); if (s) { this.signGroup.remove(s); s.material.map.dispose(); s.material.dispose(); this.signs.delete(p); } this.signT = 0; }
   update(dt, pos, found) {
-    this.t = (this.t || 0) + dt; for (const f of this.anims) f(dt, this.t);
+    this.t = (this.t || 0) + dt; this.petals(dt, pos); for (const f of this.anims) f(dt, this.t);
     this.signT -= dt;
     if (this.signT <= 0) {
       this.signT = 0.4;
@@ -667,8 +771,24 @@ export class District {
       if (t.wait > 0) { t.wait -= dt; continue; }
       t.s += 15 * dt * t.dir;
       if (t.s > t.ch.len + 140 || t.s < -140) { t.dir = -t.dir; t.wait = 5 + Math.random() * 10; }
-      t.cars.forEach((c, i) => { const ok = this.railPoint(t.ch, t.s - i * 20 * t.dir, v); c.visible = ok; if (ok) { c.position.copy(v); c.rotation.y = v.yaw; } });
+      t.cars.forEach((c, i) => { const ok = this.railPoint(t.ch, t.s - i * 20 * t.dir, v); c.visible = ok; if (ok) { c.position.copy(v); c.rotation.y = v.yaw; c.rotation.x = v.pitch; } });
     }
+  }
+  // 樱花飘落（四月）
+  petals(dt, pos) {
+    if (!this.pt) {
+      const N = /asakusa|ueno/.test(this.id) ? 420 : 220, a = new Float32Array(N * 3), r = this.rand;
+      for (let i = 0; i < N; i++) { a[i * 3] = pos.x + (r() - 0.5) * 70; a[i * 3 + 1] = r() * 16; a[i * 3 + 2] = pos.z + (r() - 0.5) * 70; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+      const m = this.mat(new THREE.PointsMaterial({ color: 0xffc4dc, size: 0.16, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false }));
+      this.pt = new THREE.Points(g, m); this.pt.frustumCulled = false; this.group.add(this.pt); this.ptN = N;
+    }
+    const a = this.pt.geometry.attributes.position.array, t = this.t;
+    for (let i = 0; i < this.ptN; i++) {
+      const j = i * 3; a[j] += (Math.sin(t * 0.9 + i) * 0.6 + 0.5) * dt; a[j + 1] -= (0.55 + (i % 7) * 0.06) * dt; a[j + 2] += Math.cos(t * 0.7 + i * 1.3) * 0.5 * dt;
+      if (a[j + 1] < 0 || Math.abs(a[j] - pos.x) > 36 || Math.abs(a[j + 2] - pos.z) > 36) { a[j] = pos.x + (Math.random() - 0.5) * 70; a[j + 1] = 8 + Math.random() * 9; a[j + 2] = pos.z + (Math.random() - 0.5) * 70; }
+    }
+    this.pt.geometry.attributes.position.needsUpdate = true;
   }
   setNight(k) {
     setLandmarkNight(this, k);
