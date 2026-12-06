@@ -108,6 +108,25 @@ function* along(pts, step, start = step / 2) {
     acc -= l;
   }
 }
+const ROOFC = ['#4a4f58', '#5b3b32', '#2f3f5a', '#6d6d6d', '#7a4a3a', '#3f4a3f'].map(c => new THREE.Color(c));
+const tagCol = s => s && (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s) || THREE.Color.NAMES[s]) ? new THREE.Color(s) : null;
+function roofV(R, a, b, c, col) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; } for (const q of [a, b, c]) R.v(q[0], q[1], q[2], nx / l, ny / l, nz / l, col); }
+// 坡屋顶：近似矩形用最小外接矩形做双坡/四坡/单坡，其余做攒尖
+function pitchedRoof(R, p, h, rs, rh, col, wall, area) {
+  let best = 0, ux = 1, uz = 0;
+  for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (l > best) { best = l; ux = (c[0] - a[0]) / l; uz = (c[1] - a[1]) / l; } }
+  let vx = -uz, vz = ux, u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (const q of p) { const u = q[0] * ux + q[1] * uz, v = q[0] * vx + q[1] * vz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  if (u1 - u0 < v1 - v0) { [ux, uz, vx, vz, u0, u1, v0, v1] = [vx, vz, -ux, -uz, v0, v1, -u1, -u0]; }
+  const H = h + (rh || Math.min(3.4, (v1 - v0) * 0.34)), P = (u, v, y) => [u * ux + v * vx, y, u * uz + v * vz];
+  if (area / ((u1 - u0) * (v1 - v0)) > 0.8 && !/pyramidal|dome|onion|round/.test(rs || '')) {
+    const o = 0.35; u0 -= o; u1 += o; v0 -= o; v1 += o; const vm = (v0 + v1) / 2;
+    if (rs === 'skillion') { roofV(R, P(u0, v0, H), P(u1, v0, H), P(u1, v1, h), col); roofV(R, P(u0, v0, H), P(u1, v1, h), P(u0, v1, h), col); for (const u of [u0, u1]) roofV(R, P(u, v0, H), P(u, v1, h), P(u, v0, h), wall); return; }
+    const hip = /hipped/.test(rs || '') ? Math.min((u1 - u0) * 0.3, (v1 - v0) / 2) : 0, A = P(u0 + hip, vm, H), B = P(u1 - hip, vm, H);
+    for (const v of [v0, v1]) { roofV(R, P(u0, v, h), P(u1, v, h), B, col); roofV(R, P(u0, v, h), B, A, col); }
+    roofV(R, P(u0, v0, h), P(u0, v1, h), A, hip ? col : wall); roofV(R, P(u1, v0, h), P(u1, v1, h), B, hip ? col : wall);
+  } else { let cx = 0, cz = 0; for (const q of p) { cx += q[0]; cz += q[1]; } cx /= p.length; cz /= p.length; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; roofV(R, [a[0], h, a[1]], [c[0], h, c[1]], [cx, H, cz], col); } }
+}
 function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; }
 function inPoly(p, x, z) {
   let c = false;
@@ -218,9 +237,11 @@ export class District {
     this.buildGround();
     this.buildGraphs();
     this.buildRail();
+    this.buildRoadIndex();
     this.buildProps();
     this.buildOpen();
     this.buildPois();
+    this.buildStations();
     buildLandmarks(this, this.lmPrep, this.ll);
     this.buildMap();
     this.signs = new Map(); this.signT = 0;
@@ -296,12 +317,13 @@ export class District {
     const unitC = [C('#b9bcc0'), C('#8f949a'), C('#d6d3cc')];
     for (const b of this.d.b) {
       const p = b.p, h = Math.max(4, b.h), base = b.m || 0;
-      if (base >= h || b.hide) continue;
-      const tall = h > 55, area = Math.abs(polyArea(p));
-      const col = (tall ? GLASS : FACADES)[Math.floor(rand() * (tall ? GLASS.length : FACADES.length))];
-      const style = tall ? 1 : /apartments|residential|house|hotel|dormitory/.test(b.k || '') ? 2 : h < 14 && rand() < 0.45 ? 2 : [0, 3, 4, 0, 1][Math.floor(rand() * 5)];
+      if (base >= h || b.hide || b.o) continue;
+      const tall = h > 55, area = Math.abs(polyArea(p)), glassy = tall || b.g, tc = tagCol(b.c);
+      const col0 = (glassy ? GLASS : FACADES)[Math.floor(rand() * (glassy ? GLASS.length : FACADES.length))], col = tc ? tc.clone().lerp(WHITE, 0.12) : col0;
+      const style = glassy ? 1 : /apartments|residential|house|hotel|dormitory/.test(b.k || '') ? 2 : h < 14 && rand() < 0.45 ? 2 : [0, 3, 4, 0, 1][Math.floor(rand() * 5)];
       const awn = AWN[Math.floor(rand() * AWN.length)], acc = W[style];
-      const shopH = !base && h > 7 ? 4 : 0, rc = col.clone().multiplyScalar(0.55), pc = col.clone().multiplyScalar(0.8), par = tall ? 1.2 : 0.55;
+      const shopH = !base && h > 7 ? 4 : 0, rc = tagCol(b.rc) || col.clone().multiplyScalar(0.55), pc = col.clone().multiplyScalar(0.8), par = tall ? 1.2 : 0.55;
+      const pitch = !tall && !base && (b.rs ? !/flat/.test(b.rs) : h <= 12.5 && area > 25 && area < 170 && (/house|detached|residential|temple|shrine/.test(b.k || '') || rand() < (/asakusa|ueno|harajuku/.test(this.id) ? 0.4 : 0.2))), rcP = pitch ? (tagCol(b.rc) || ROOFC[Math.floor(rand() * ROOFC.length)]) : rc;
       let u = Math.floor(rand() * 8) * 3, uOff = Math.floor(rand() * 8) / 8; const hasAwn = shopH && rand() < 0.55, signy = shopH && h > 9 && h < 60;
       for (let i = 0; i < p.length; i++) {
         const a = p[i], c = p[(i + 1) % p.length], dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz);
@@ -309,7 +331,7 @@ export class District {
         const tx = dx / l, tz = dz / l, n = [tz, 0, -tx], y0 = base + shopH;
         const u0 = u / 24, u1 = (u + l) / 24, v0 = uOff, v1 = uOff + Math.max(1, Math.round((h - y0) / 3.5)) / 8;
         acc.quad([a[0], y0, a[1]], [a[0], h, a[1]], [c[0], h, c[1]], [c[0], y0, c[1]], n, col, [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
-        R.quad([a[0], h, a[1]], [a[0], h + par, a[1]], [c[0], h + par, c[1]], [c[0], h, c[1]], n, pc);
+        if (!pitch) R.quad([a[0], h, a[1]], [a[0], h + par, a[1]], [c[0], h + par, c[1]], [c[0], h, c[1]], n, pc);
         if (shopH) {
           const s0 = Math.floor(u / 8) / 4, s1 = s0 + Math.max(1, Math.round(l / 8)) / 4; S.quad([a[0], 0, a[1]], [a[0], shopH, a[1]], [c[0], shopH, c[1]], [c[0], 0, c[1]], n, awn, [[s0, 0], [s0, 1], [s1, 1], [s1, 0]]);
           if (hasAwn && l > 5) { const o = 1.0, e = 0.4; R.quad([a[0] + tx * e, 3.25, a[1] + tz * e], [c[0] - tx * e, 3.25, c[1] - tz * e], [c[0] - tx * e + n[0] * o, 2.85, c[1] - tz * e + n[2] * o], [a[0] + tx * e + n[0] * o, 2.85, a[1] + tz * e + n[2] * o], [n[0] * 0.4, 0.9, n[2] * 0.4], awn); }
@@ -326,10 +348,10 @@ export class District {
         u += l;
       }
       const tris = THREE.ShapeUtils.triangulateShape(p.map(q => new THREE.Vector2(q[0], q[1])), []);
-      for (const t of tris) for (const i of [t[0], t[2], t[1]]) R.v(p[i][0], h, p[i][1], 0, 1, 0, rc);
+      if (pitch) pitchedRoof(R, p, h, b.rs, b.rh, rcP, col, area); else for (const t of tris) for (const i of [t[0], t[2], t[1]]) R.v(p[i][0], h, p[i][1], 0, 1, 0, rc);
       if (base) for (const t of tris) for (const i of t) R.v(p[i][0], base, p[i][1], 0, -1, 0, rc);
       // 屋顶设备：空调外机 / 水箱 / 楼梯间
-      if (area > 90 && !tall) {
+      if (area > 90 && !tall && !pitch) {
         let cx = 0, cz = 0; for (const q of p) { cx += q[0]; cz += q[1]; } cx /= p.length; cz /= p.length; const rr = Math.sqrt(area) * 0.22;
         for (let k = 0, m = 1 + Math.floor(rand() * 3); k < m; k++) { const x = cx + (rand() - 0.5) * rr * 2, z = cz + (rand() - 0.5) * rr * 2; if (!inPoly(p, x, z)) continue; const t = Math.floor(rand() * 3); R.box(x, z, [1.6, 2.2, 3.2][t], [1.1, 2.2, 2.6][t], h, h + [0.9, 2.4, 2.8][t], unitC[t], rand() * 3); }
       } else if (tall && area > 300) { let cx = 0, cz = 0; for (const q of p) { cx += q[0]; cz += q[1]; } cx /= p.length; cz /= p.length; R.box(cx, cz, Math.sqrt(area) * 0.4, Math.sqrt(area) * 0.4, h, h + 5, pc); R.box(cx, cz, 0.3, 0.3, h + 5, h + 14, unitC[1]); }
@@ -356,14 +378,10 @@ export class District {
     for (const p of d.g || []) park.flatPoly(p.p, 0, C('#93c46e'));
     for (const p of d.w || []) water.flatPoly(p.p, 0, C('#4f86a8'));
     for (const p of d.wl || []) ribbon(water, p.p, 28, 0, C('#4f86a8'));
-    this.elev = [];
+    this.elev = []; const brs = [];
     for (const r of d.r) {
       const w = roadWidth(r);
-      if (r.br) {
-        if (r.t.startsWith('motorway') || r.t.startsWith('trunk')) { deck(st, r.p, w, 13, 1.2, C('#8d9096')); const [L, Rr] = sides(r.p, w); for (const e of [L, Rr]) for (let i = 0; i < e.length - 1; i++) st.quad([e[i][0], 13, e[i][1]], [e[i + 1][0], 13, e[i + 1][1]], [e[i + 1][0], 14.6, e[i + 1][1]], [e[i][0], 14.6, e[i][1]], [0, 0, 1], C('#b5b8bd')); for (const q of along(r.p, 30)) st.box(q.x, q.z, 1.6, 1.6, 0, 11.8, C('#9a9a9a')); }
-        else if (r.t !== 'steps' && r.t !== 'service') { const bw = Math.max(w, 3); deck(st, r.p, bw, 5.5, 0.5, C('#b9b3a6')); const [L, Rr] = sides(r.p, bw); for (const e of [L, Rr]) for (let i = 0; i < e.length - 1; i++) st.quad([e[i][0], 5.5, e[i][1]], [e[i + 1][0], 5.5, e[i + 1][1]], [e[i + 1][0], 6.6, e[i + 1][1]], [e[i][0], 6.6, e[i][1]], [0, 0, 1], C('#7d858c')); }
-        continue;
-      }
+      if (r.br) { brs.push(r); continue; }
       if (r.a && r.p.length > 3) { ped.flatPoly(r.p.slice(0, -1), 0, C('#c2b6a8')); continue; }
       if (r.x) { dash(r.p, 1.1, 0.5, 3.8, 0, WH); continue; }
       if (r.t === 'pedestrian') cap(ped, r, w, C('#c2b6a8'));
@@ -378,10 +396,56 @@ export class District {
         } else if (!big && w >= 5 && r.t !== 'service') { const [L] = sides(r.p, w - 1.6); ribbon(mark, L, 0.12, 0, C('#cfd8cf')); }
       }
     }
+    this.buildBridges(brs);
     flat(park, -9, TEX.grass, 5); const wm = flat(water, -9); wm.material.emissive = new THREE.Color(0x1a3a55); wm.material.emissiveIntensity = 0.25;
     flat(foot, -8, TEX.paving, 3.2); flat(side, -7.6, TEX.paving, 3.2); flat(ped, -7.4, TEX.paving, 4.8); flat(curb, -7); flat(asp, -6, TEX.asphalt, 7); flat(mark, -5);
   }
 
+  // 高架道路 / 人行天桥：连续成链，接地端按坡度落地，避免悬空断头
+  buildBridges(brs) {
+    const st = this.struct, C = s => new THREE.Color(s), key = q => q[0] + ',' + q[1], ground = new Set();
+    for (const r of this.d.r) if (!r.br) for (const q of r.p) ground.add(key(q));
+    const foot = r => FOOT.has(r.t) || r.t === 'pedestrian', tgt = r => r.t.startsWith('motorway') ? 12 : r.t.startsWith('trunk') ? 7.5 : r.t === 'steps' ? null : 5.6;
+    const ends = new Map(), used = new Set(), cnt = new Map();
+    brs.forEach(r => { for (const q of r.p) cnt.set(key(q), (cnt.get(key(q)) || 0) + 1); });
+    brs.forEach((r, i) => { for (const e of [r.p[0], r.p[r.p.length - 1]]) { const k = key(e) + (foot(r) ? 'f' : 'c'); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); } });
+    const CON = C('#a8a49b'), CON2 = C('#8f8c85'), ASPH = C('#76787e'), FT = C('#b9b3a6'), RAILC = C('#b5b8bd'), BLUE = C('#5d7f9c'), WH = C('#e4e4e4'), STEP = C('#8d877c');
+    brs.forEach((r, i) => {
+      if (used.has(i)) return; used.add(i); const f = foot(r), sf = f ? 'f' : 'c';
+      let pts = r.p.slice(), et = r.p.slice(1).map(() => tgt(r)), w = roadWidth(r), mw = r.t.startsWith('motorway');
+      for (let dir = 0; dir < 2; dir++) {
+        for (;;) { const end = pts[pts.length - 1], c = (ends.get(key(end) + sf) || []).find(j => !used.has(j)); if (c === undefined) break; used.add(c); let q = brs[c].p; if (key(q[0]) !== key(end)) q = q.slice().reverse(); pts = pts.concat(q.slice(1)); et = et.concat(q.slice(1).map(() => tgt(brs[c]))); w = Math.max(w, roadWidth(brs[c])); mw = mw || brs[c].t.startsWith('motorway'); }
+        pts.reverse(); et.reverse();
+      }
+      const P = [pts[0]], E = [];
+      for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5)); for (let j = 1; j <= n; j++) { P.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); E.push(et[k]); } }
+      const n = P.length, cum = [0]; for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+      let T = P.map((_, k) => { const v = [E[k - 1], E[k]].filter(x => x !== null && x !== undefined); return v.length ? Math.max(...v) : null; });
+      const known = T.map((v, k) => v === null ? -1 : k).filter(k => k >= 0);
+      T = !known.length ? T.map(() => 5.6) : T.map((v, k) => { if (v !== null) return v; let lo = -1, hi = -1; for (const j of known) { if (j < k) lo = j; else { hi = j; break; } } return lo < 0 ? T[hi] : hi < 0 ? T[lo] : T[lo] + (T[hi] - T[lo]) * (cum[k] - cum[lo]) / (cum[hi] - cum[lo]); });
+      const edge = q => Math.abs(q[0]) > BOUND.x + 25 || Math.abs(q[1]) > BOUND.z + 25;
+      const grounded = q => !edge(q) && (ground.has(key(q)) || (cnt.get(key(q)) || 0) < 2); if (grounded(pts[0])) T[0] = 0; if (grounded(pts[pts.length - 1])) T[n - 1] = 0;
+      const G = f ? 0.45 : mw ? 0.055 : 0.085, h = T.slice();
+      for (let k = 1; k < n; k++) h[k] = Math.min(h[k], h[k - 1] + G * (cum[k] - cum[k - 1]));
+      for (let k = n - 2; k >= 0; k--) h[k] = Math.min(h[k], h[k + 1] + G * (cum[k + 1] - cum[k]));
+      const run = P.map((q, k) => [q[0], q[1], Math.max(0, h[k])]), bw = f ? Math.max(w, 3) : w, th = mw ? 1.5 : f ? 0.5 : 0.9;
+      deck3(st, run.map(q => [q[0], q[1], q[2] + 0.03, q[2] > th + 1.6 ? q[2] - th : 0]), bw, f ? FT : ASPH, mw ? CON : CON2);
+      const [L, R] = sides(run, bw - 0.2);
+      for (const e of [L, R]) deck3(st, e.map((q, k) => [q[0], q[1], run[k][2] + (f ? 1.15 : 1.0), run[k][2] + 0.03]), 0.22, f ? BLUE : RAILC, f ? BLUE : RAILC);
+      if (!f && bw >= 7) { ribbon3(st, run, 0.14, 0.06, WH, bw / 2 - 0.9); ribbon3(st, run, 0.14, 0.06, C('#e8b93a')); }
+      if (f) for (const q of along(run, 0.34)) { const y = hAt(run, q); const sl = Math.abs(hAt(run, { x: q.x + q.tx * 0.5, z: q.z + q.tz * 0.5 }) - y) / 0.5; if (sl > 0.15) { const nx = -q.tz * bw / 2, nz = q.tx * bw / 2; st.quad([q.x - nx, y + 0.05, q.z - nz], [q.x + nx, y + 0.05, q.z + nz], [q.x + nx + q.tx * 0.08, y + 0.05, q.z + nz + q.tz * 0.08], [q.x - nx + q.tx * 0.08, y + 0.05, q.z - nz + q.tz * 0.08], [0, 1, 0], STEP); } }
+      for (const q of along(run, f ? 12 : 22)) { const y = hAt(run, q) - th; if (y < 1.6) continue; const rot = Math.atan2(q.tx, -q.tz); if (f) for (const sd of [-1, 1]) st.box(q.x - q.tz * sd * (bw / 2 - 0.3), q.z + q.tx * sd * (bw / 2 - 0.3), 0.45, 0.45, 0, y, CON2); else st.box(q.x, q.z, mw ? bw * 0.45 : 2.2, 1.6, 0, y, CON2, rot); }
+      let a = -1; for (let k = 0; k <= n; k++) { const low = k < n && run[k][2] > 0.05 && run[k][2] < 2.4; if (low && a < 0) a = k; if (!low && a >= 0) { if (k - a > 1) { const sg = run.slice(a, k), [l2, r2] = sides(sg, bw); this.addSolid(l2.concat(r2.reverse()), 3); } a = -1; } }
+    });
+  }
+  // 道路 / 铁路占地索引：街道物件、树木、灌木避开路面
+  buildRoadIndex() {
+    const d = this.d;
+    const segs = new Map(), addSeg = (a, b, w) => { const e = [a[0], a[1], b[0], b[1], w]; for (const q of along([a, b], 8, 0)) { const k = Math.floor(q.x / 16) + ',' + Math.floor(q.z / 16); let l = segs.get(k); if (!l) segs.set(k, l = []); if (l.at(-1) !== e) l.push(e); } };
+    for (const r of d.r) if (!r.br && !FOOT.has(r.t) && !r.a) { const w = roadWidth(r) + 1.2; for (let i = 0; i < r.p.length - 1; i++) addSeg(r.p[i], r.p[i + 1], w); }
+    for (const r of d.rail || []) if (!r.br) for (let i = 0; i < r.p.length - 1; i++) addSeg(r.p[i], r.p[i + 1], 6);
+    this.onRoad = (x, z, m) => { for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) { const l = segs.get((Math.floor(x / 16) + gx) + ',' + (Math.floor(z / 16) + gz)); if (!l) continue; for (const e of l) { const dx = e[2] - e[0], dz = e[3] - e[1]; let t = ((x - e[0]) * dx + (z - e[1]) * dz) / (dx * dx + dz * dz || 1); t = Math.max(0, Math.min(1, t)); if (Math.hypot(x - e[0] - dx * t, z - e[1] - dz * t) < e[4] / 2 + m) return true; } } return false; };
+  }
   // ---------- 路网图 ----------
   buildGraphs() {
     const mk = (filter) => {
@@ -528,21 +592,21 @@ export class District {
   // ---------- 街道小物 ----------
   buildProps() {
     const st = this.struct, C = s => new THREE.Color(s), rand = this.rand, d = this.d;
-    const lamps = [], trees = (d.tree || []).map(t => ({ x: t[0], z: t[1] }));
+    const lamps = [], trees = (d.tree || []).filter(t => !this.onRoad(t[0], t[1], -0.6)).map(t => ({ x: t[0], z: t[1] }));
     for (const r of d.r) {
       if (r.br || FOOT.has(r.t) || r.t === 'service' || r.a) continue;
       const w = roadWidth(r); let side = 1;
       for (const q of along(r.p, 26, 8)) {
         side = -side; const o = (w / 2 + 0.7) * side, x = q.x - q.tz * o, z = q.z + q.tx * o;
-        if (Math.abs(x) > BOUND.x + 30 || Math.abs(z) > BOUND.z + 30 || !this.clearAt(x, z, 0.5)) continue;
+        if (Math.abs(x) > BOUND.x + 30 || Math.abs(z) > BOUND.z + 30 || !this.clearAt(x, z, 0.5) || this.onRoad(x, z, 0)) continue;
         lamps.push({ x, z, tx: -q.tz * -side, tz: q.tx * -side });
-        if (w >= 9 && rand() < 0.7) { const o2 = (w / 2 + 1.1) * -side, tx = q.x - q.tz * o2 + q.tx * 6, tz = q.z + q.tx * o2 + q.tz * 6; if (this.clearAt(tx, tz, 1)) trees.push({ x: tx, z: tz }); }
+        if (w >= 9 && rand() < 0.7) { const o2 = (w / 2 + 1.1) * -side, tx = q.x - q.tz * o2 + q.tx * 6, tz = q.z + q.tx * o2 + q.tz * 6; if (this.clearAt(tx, tz, 1) && !this.onRoad(tx, tz, 0.3)) trees.push({ x: tx, z: tz }); }
       }
     }
     for (const p of d.g || []) {
       const a = Math.abs(polyArea(p.p)); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (const q of p.p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
-      for (let i = 0, n = Math.min(40, a / 70); i < n; i++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0); if (inPoly(p.p, x, z) && !this.inBuilding(x, z)) trees.push({ x, z, park: 1 }); }
+      for (let i = 0, n = Math.min(40, a / 70); i < n; i++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0); if (inPoly(p.p, x, z) && !this.inBuilding(x, z) && !this.onRoad(x, z, 1.2)) trees.push({ x, z, park: 1 }); }
     }
     const pole = C('#5c6066'), dark = C('#2a2d30'), poles = [], bushes = [], wires = [];
     // 电线杆与电线（小路）、绿化带灌木（大路）
@@ -552,16 +616,16 @@ export class District {
         let prev = null;
         for (const q of along(r.p, 32, 14)) {
           const o = w / 2 + 0.55, x = q.x + q.tz * o, z = q.z - q.tx * o;
-          if (Math.abs(x) > BOUND.x + 30 || Math.abs(z) > BOUND.z + 30 || !this.clearAt(x, z, 0.4)) { prev = null; continue; }
+          if (Math.abs(x) > BOUND.x + 30 || Math.abs(z) > BOUND.z + 30 || !this.clearAt(x, z, 0.4) || this.onRoad(x, z, -0.12)) { prev = null; continue; }
           const p = { x, z, tx: q.tx, tz: q.tz }; poles.push(p);
           if (prev && Math.hypot(prev.x - x, prev.z - z) < 45) for (const [hy, so] of [[8.6, 0.55], [8.6, -0.55], [7.4, 0]]) for (let k = 0; k < 6; k++) { const f = t => [prev.x + (x - prev.x) * t - q.tz * so, hy - Math.sin(t * Math.PI) * 0.45, prev.z + (z - prev.z) * t + q.tx * so]; wires.push(...f(k / 6), ...f((k + 1) / 6)); }
           prev = p;
         }
       } else if (CAR.has(r.t) && w >= 9) {
-        for (const sd of [1, -1]) for (const q of along(r.p, 3.2, 5)) { const o = (w / 2 + 0.75) * sd, x = q.x - q.tz * o, z = q.z + q.tx * o; if (rand() < 0.5 && Math.abs(x) < BOUND.x + 30 && Math.abs(z) < BOUND.z + 30 && this.clearAt(x, z, 0.8)) bushes.push({ x, z, s: 0.75 + rand() * 0.4 }); }
+        for (const sd of [1, -1]) for (const q of along(r.p, 3.2, 5)) { const o = (w / 2 + 0.75) * sd, x = q.x - q.tz * o, z = q.z + q.tx * o; if (rand() < 0.5 && Math.abs(x) < BOUND.x + 30 && Math.abs(z) < BOUND.z + 30 && this.clearAt(x, z, 0.8) && !this.onRoad(x, z, 0.1)) bushes.push({ x, z, s: 0.75 + rand() * 0.4 }); }
       }
     }
-    for (const p of d.g || []) { for (let i = 0; i < p.p.length; i++) { const a = p.p[i], c = p.p[(i + 1) % p.p.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); for (let t = 1; t < l; t += 2.2) if (rand() < 0.22) { const x = a[0] + (c[0] - a[0]) * t / l, z = a[1] + (c[1] - a[1]) * t / l; if (!this.inBuilding(x, z)) bushes.push({ x, z, s: 0.55 + rand() * 0.35 }); } } }
+    for (const p of d.g || []) { for (let i = 0; i < p.p.length; i++) { const a = p.p[i], c = p.p[(i + 1) % p.p.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); for (let t = 1; t < l; t += 2.2) if (rand() < 0.22) { const x = a[0] + (c[0] - a[0]) * t / l, z = a[1] + (c[1] - a[1]) * t / l; if (!this.inBuilding(x, z) && !this.onRoad(x, z, 0.5)) bushes.push({ x, z, s: 0.55 + rand() * 0.35 }); } } }
     for (const l of lamps) {
       const rot = Math.atan2(l.tz, l.tx);
       st.box(l.x, l.z, 0.34, 0.34, 0, 0.5, dark); st.box(l.x, l.z, 0.15, 0.15, 0.5, 5.3, pole);
@@ -573,14 +637,14 @@ export class District {
       if (rand() < 0.4) st.box(p.x + p.tz * 0.35, p.z - p.tx * 0.35, 0.5, 0.5, 6.4, 7.2, C('#9aa0a6'), rot);
     }
     for (const s of d.traffic_signals || []) {
-      const p = this.findFree(s[0] + 3.5, s[1] + 3.5, 0.4), rot = rand() * 3, c = Math.cos(rot), sn = Math.sin(rot);
+      const p = this.curbSpot(s[0], s[1]), rot = rand() * 3, c = Math.cos(rot), sn = Math.sin(rot);
       st.box(p.x, p.z, 0.2, 0.2, 0, 5.4, pole); st.box(p.x + c * 1.1, p.z + sn * 1.1, 2.4, 0.12, 5.2, 5.32, pole, rot); st.box(p.x + c * 2, p.z + sn * 2, 1.5, 0.3, 4.75, 5.2, dark, rot);
       [['#19c37d', -0.45], ['#f2b632', 0], ['#e53935', 0.45]].forEach(([col, o]) => st.box(p.x + c * (2 + o) - sn * 0.16, p.z + sn * (2 + o) + c * 0.16, 0.3, 0.06, 4.84, 5.12, C(col), rot));
       st.box(p.x, p.z, 0.36, 0.3, 2.4, 3.1, dark, rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.45, 2.72, C('#19c37d'), rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.78, 3.05, C('#e53935'), rot + 1.57);
     }
     // 公园长椅
     for (const p of d.g || []) { const a = Math.abs(polyArea(p.p)); if (a < 150) continue; let cx = 0, cz = 0; for (const q of p.p) { cx += q[0]; cz += q[1]; } cx /= p.p.length; cz /= p.p.length;
-      for (let i = 0, n = Math.min(4, 1 + a / 500); i < n; i++) { const x = cx + (rand() - 0.5) * Math.sqrt(a) * 0.5, z = cz + (rand() - 0.5) * Math.sqrt(a) * 0.5, rt = rand() * 3; if (!inPoly(p.p, x, z) || this.inBuilding(x, z)) continue; st.box(x, z, 1.7, 0.5, 0.38, 0.46, C('#8a5a34'), rt); st.box(x - Math.sin(rt) * -0.22, z + Math.cos(rt) * -0.22, 1.7, 0.07, 0.46, 0.95, C('#8a5a34'), rt); st.box(x, z, 1.5, 0.36, 0, 0.38, dark, rt); } }
+      for (let i = 0, n = Math.min(4, 1 + a / 500); i < n; i++) { const x = cx + (rand() - 0.5) * Math.sqrt(a) * 0.5, z = cz + (rand() - 0.5) * Math.sqrt(a) * 0.5, rt = rand() * 3; if (!inPoly(p.p, x, z) || this.inBuilding(x, z) || this.onRoad(x, z, 1)) continue; st.box(x, z, 1.7, 0.5, 0.38, 0.46, C('#8a5a34'), rt); st.box(x - Math.sin(rt) * -0.22, z + Math.cos(rt) * -0.22, 1.7, 0.07, 0.46, 0.95, C('#8a5a34'), rt); st.box(x, z, 1.5, 0.36, 0, 0.38, dark, rt); } }
     this.lamps = lamps;
     this.add(st.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: true });
     if (wires.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); const wl = new THREE.LineSegments(wg, this.mat(new THREE.LineBasicMaterial({ color: 0x1c1c20 }))); wl.frustumCulled = false; this.group.add(wl); }
@@ -619,11 +683,7 @@ export class District {
   // 空地补充街道物件：长椅、花坛、停放的自行车、贩卖机、餐车、旗帜、扭蛋机等
   buildOpen() {
     const st = new Acc(), C = s => new THREE.Color(s), rand = this.rand, id = this.id, d = this.d;
-    const segs = new Map(), addSeg = (a, b, w) => { const e = [a[0], a[1], b[0], b[1], w]; for (const q of along([a, b], 8, 0)) { const k = Math.floor(q.x / 16) + ',' + Math.floor(q.z / 16); let l = segs.get(k); if (!l) segs.set(k, l = []); if (l.at(-1) !== e) l.push(e); } };
-    for (const r of d.r) if (!r.br && !FOOT.has(r.t) && !r.a) { const w = roadWidth(r) + 1.2; for (let i = 0; i < r.p.length - 1; i++) addSeg(r.p[i], r.p[i + 1], w); }
-    for (const r of d.rail || []) if (!r.br) for (let i = 0; i < r.p.length - 1; i++) addSeg(r.p[i], r.p[i + 1], 6);
-    const onRoad = (x, z, m) => { for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) { const l = segs.get((Math.floor(x / 16) + gx) + ',' + (Math.floor(z / 16) + gz)); if (!l) continue; for (const e of l) { const dx = e[2] - e[0], dz = e[3] - e[1]; let t = ((x - e[0]) * dx + (z - e[1]) * dz) / (dx * dx + dz * dz || 1); t = Math.max(0, Math.min(1, t)); if (Math.hypot(x - e[0] - dx * t, z - e[1] - dz * t) < e[4] / 2 + m) return true; } } return false; };
-    this.onRoad = onRoad;
+    const onRoad = this.onRoad;
     const T = { akihabara: ['gacha', 'gacha', 'vend', 'nobori', 'aframe', 'bikes', 'planter'], asakusa: ['stonelamp', 'nobori', 'stall', 'planter', 'bench', 'vend'], ueno: ['bench', 'stall', 'planter', 'stonelamp', 'vend', 'bikes'],
       harajuku: ['crepe', 'planter', 'bench', 'bikes', 'aframe', 'vend'], ginza: ['planter', 'parasol', 'bench', 'parasol'], shinjuku: ['vend', 'bikes', 'aframe', 'nobori', 'truck', 'planter'], shibuya: ['truck', 'planter', 'bikes', 'parasol', 'vend', 'aframe'] }[id] || ['planter', 'bench'];
     const dark = C('#2b2d31'), wood = C('#8a5a34'), solid = (x, z, w, dd, rt) => { const c = Math.cos(rt), sn = Math.sin(rt), P = [[-w / 2, -dd / 2], [w / 2, -dd / 2], [w / 2, dd / 2], [-w / 2, dd / 2]].map(([a, b]) => [x + a * c - b * sn, z + a * sn + b * c]); this.addSolid(P, 2); };
@@ -688,6 +748,7 @@ export class District {
         for (const m of [trunk, crown]) { m.castShadow = true; m.frustumCulled = false; this.group.add(m); } }
     }
   }
+  curbSpot(x, z) { for (let r = 3.5; r < 16; r += 1.5) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + 0.39, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (!this.onRoad(px, pz, 0.1) && this.clearAt(px, pz, 0.4)) return { x: px, z: pz }; } return this.findFree(x + 3.5, z + 3.5, 0.4); }
   lampsNear(x, z, n) {
     const out = [];
     for (const l of this.lamps) { const d = (l.x - x) ** 2 + (l.z - z) ** 2; if (d > 3600) continue; l._d = d; let i = out.length; while (i > 0 && out[i - 1]._d > d) i--; if (i < n) { out.splice(i, 0, l); if (out.length > n) out.pop(); } }
@@ -718,7 +779,7 @@ export class District {
       this.pois.push(p);
       const g = Math.floor(p.x / 32) + ',' + Math.floor(p.z / 32); let l = this.pg.get(g); if (!l) this.pg.set(g, l = []); l.push(p);
     };
-    for (const p of this.d.poi) push(p.x, p.z, p.k, p.n || '地铁入口', p.e, { c: p.c });
+    for (const p of this.d.poi) push(p.x, p.z, p.k, p.n || '地铁入口', p.e, { c: p.c, ref: p.ref });
     for (const v of this.d.vend || []) push(v[0], v[1], 'vending_machine', '自动贩卖机');
     for (const p of this.extraPoi) push(p.x, p.z, p.k, p.n);
     for (const b of this.d.b) {
@@ -735,6 +796,65 @@ export class District {
       else if (/ハチ公像/.test(p.n)) this.group.add(makeHachiko(p.x + 1.6, p.z));
     }
     this.add(st.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: true });
+  }
+  // 地铁出入口（带顶棚、楼梯口、站名牌与线路标志柱）与车站站牌
+  buildStations() {
+    const st = new Acc(), sg = new Acc(), C = s => new THREE.Color(s), WHT = new THREE.Color(1, 1, 1), FONT = '"Noto Sans CJK SC","Hiragino Sans","Microsoft YaHei",sans-serif';
+    const ents = this.pois.filter(p => p.k === 'subway_entrance').slice(0, 94), sts = this.pois.filter(p => p.k === 'station' || p.k === 'train_station').slice(0, 8);
+    const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024; const g = cv.getContext('2d');
+    const isToei = p => /都営|浅草線|大江戸|三田線|新宿線/.test(p.n || '') || (/asakusa/.test(this.id) && !/メトロ|銀座線/.test(p.n || ''));
+    const logo = (cx, cy, r, toei) => { g.fillStyle = toei ? '#4fa83d' : '#009bbf'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.fillStyle = '#fff'; if (toei) { g.beginPath(); g.moveTo(cx, cy + r * 0.62); g.arc(cx, cy + r * 0.62, r * 0.95, -Math.PI * 0.82, -Math.PI * 0.18); g.closePath(); g.fill(); } else { g.font = `900 ${r * 1.35}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('M', cx, cy + r * 0.06); } g.textAlign = 'left'; };
+    const uvOf = (x, y, w, h) => { const u0 = x / 2048, u1 = (x + w) / 2048, v0 = 1 - (y + h) / 1024, v1 = 1 - y / 1024; return [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]; };
+    const clean = n => (n || '').replace(/[（(].*?[)）]/g, '').replace(/\s*(出口|出入口|Exit)?\s*[A-Z]?\d+[a-z]?$/i, '').replace(/駅$/, '').trim() || '地下鉄';
+    // 图集：0-93 入口牌（256×64），94/95 标志，底部 8 块站名大牌（512×128）
+    for (const tl of [0, 1]) { const x = (94 + tl) % 8 * 256, y = Math.floor((94 + tl) / 8) * 64; g.fillStyle = '#fff'; g.fillRect(x, y, 64, 64); logo(x + 32, y + 32, 28, tl); }
+    const signUV = ents.map((p, i) => {
+      const x = i % 8 * 256, y = Math.floor(i / 8) * 64, toei = isToei(p); g.fillStyle = '#fff'; g.fillRect(x, y, 256, 64); g.fillStyle = toei ? '#4fa83d' : '#009bbf'; g.fillRect(x, y + 57, 256, 7); logo(x + 30, y + 29, 23, toei);
+      g.fillStyle = '#111'; g.textBaseline = 'middle'; let tx = x + 60; if (p.ref) { g.font = `900 30px ${FONT}`; g.fillText(p.ref, tx, y + 29, 62); tx += Math.min(62, g.measureText(p.ref).width) + 10; }
+      g.font = `900 22px ${FONT}`; g.fillText(clean(p.n), tx, y + 22, x + 250 - tx); g.font = `700 12px ${FONT}`; g.fillStyle = '#555'; g.fillText(toei ? 'Toei Subway' : 'Tokyo Metro', tx, y + 45, x + 250 - tx);
+      return uvOf(x + 2, y + 2, 252, 60);
+    });
+    const face = (acc, cx, cy, cz, nx, nz, w, h, uv) => { const tx = nz, tz = -nx, a = [cx - tx * w / 2, cy - h / 2, cz - tz * w / 2], b = [cx + tx * w / 2, cy - h / 2, cz + tz * w / 2]; acc.quad(a, b, [b[0], cy + h / 2, b[2]], [a[0], cy + h / 2, a[2]], [nx, 0, nz], WHT, uv); };
+    const free = (pts, m) => pts.every(([x, z]) => !this.inBuilding(x, z) && !this.onRoad(x, z, m) && Math.abs(x) < BOUND.x && Math.abs(z) < BOUND.z);
+    const GLS = C('#9fc3d6'), STL = C('#c9cdd2'), RF = C('#eceeef'), PIT = C('#26282c'), POLE = C('#5c6066');
+    ents.forEach((p, i) => {
+      const toei = isToei(p), OP = C(toei ? '#4fa83d' : '#009bbf');
+      let nx = p.nx, nz = p.nz, placed = null;
+      for (const [sgn, flip] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const n2 = [nx * flip, nz * flip], t = [-n2[1] * sgn, n2[0] * sgn], cx = p.x + n2[0] * 0.3 + t[0] * 2.7, cz = p.z + n2[1] * 0.3 + t[1] * 2.7, L = (a, b) => [cx + t[0] * a + n2[0] * b, cz + t[1] * a + n2[1] * b];
+        if (free([L(-2.2, -1.2), L(2.2, -1.2), L(2.2, 1.2), L(-2.2, 1.2), L(0, 0)], -0.3)) { placed = { t, n2, L, cx, cz }; break; }
+      }
+      if (!placed) { const px = p.x + p.nx * 0.6, pz = p.z + p.nz * 0.6; st.box(px, pz, 0.14, 0.14, 0, 3.0, POLE); for (const [fx, fz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) face(sg, px + fx * 0.3, 3.25, pz + fz * 0.3, fx, fz, 0.6, 0.6, uvOf(94 % 8 * 256 + (toei ? 256 : 0), 11 * 64, 64, 64)); st.box(px, pz, 0.6, 0.6, 2.95, 3.0, POLE); return; }
+      const { t, n2, L, cx, cz } = placed, rot = Math.atan2(t[1], t[0]);
+      for (const sd of [-1, 1]) { const [wx, wz] = L(0, sd * 1.08); st.box(wx, wz, 4.3, 0.12, 0, 1.05, STL, rot); st.box(wx, wz, 4.3, 0.05, 1.05, 2.45, GLS, rot); for (const a of [-2.1, 0, 2.1]) { const [qx, qz] = L(a, sd * 1.08); st.box(qx, qz, 0.1, 0.1, 0, 2.5, STL, rot); } }
+      { const [ex, ez] = L(2.12, 0); st.box(ex, ez, 0.12, 2.25, 0, 2.5, STL, rot); }
+      st.box(cx, cz, 4.7, 2.6, 2.5, 2.62, RF, rot); st.box(cx, cz, 4.76, 2.66, 2.38, 2.5, OP, rot);
+      const flat = (a0, a1, b0, b1, y, col) => { const P = [L(a0, b0), L(a1, b0), L(a1, b1), L(a0, b1)]; st.quad([P[0][0], y, P[0][1]], [P[1][0], y, P[1][1]], [P[2][0], y, P[2][1]], [P[3][0], y, P[3][1]], [0, 1, 0], col); };
+      flat(-2.05, 2.05, -1.0, 1.0, 0.035, PIT);
+      for (let k = 0; k < 11; k++) flat(-1.95 + k * 0.36, -1.95 + k * 0.36 + 0.07, -0.95, 0.95, 0.045, C('#9a9da2').lerp(PIT, k / 11));
+      for (const sd of [-1, 1]) flat(-2.05, 2.05, sd * 0.92 - 0.04, sd * 0.92 + 0.04, 0.05, C('#d9c34a'));
+      const [fx, fz] = L(-2.37, 0), [bx, bz] = L(2.37, 0), [sx, sz] = L(0, 1.34), [s2x, s2z] = L(0, -1.34);
+      face(sg, fx, 2.56, fz, -t[0], -t[1], 2.3, 0.56, signUV[i]); face(sg, bx, 2.56, bz, t[0], t[1], 2.3, 0.56, signUV[i]); face(sg, sx, 2.56, sz, n2[0], n2[1], 2.3, 0.56, signUV[i]); face(sg, s2x, 2.56, s2z, -n2[0], -n2[1], 2.3, 0.56, signUV[i]);
+      const [px, pz] = L(-2.5, 1.45); st.box(px, pz, 0.13, 0.13, 0, 3.4, POLE); st.box(px, pz, 0.62, 0.62, 3.38, 3.42, POLE); const lu = uvOf((94 + (toei ? 1 : 0)) % 8 * 256, 11 * 64, 64, 64);
+      for (const [ox, oz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) face(sg, px + ox * 0.31, 3.72, pz + oz * 0.31, ox, oz, 0.6, 0.6, lu);
+      st.box(px, pz, 0.62, 0.62, 4.02, 4.06, POLE);
+      this.addSolid([L(-2.2, -1.2), L(2.2, -1.2), L(2.2, 1.2), L(-2.2, 1.2)], 2.6);
+    });
+    // 车站站牌：双柱大牌 + 雨棚
+    sts.forEach((p, j) => {
+      const x0 = (j % 4) * 512, y0 = 768 + Math.floor(j / 4) * 128, jr = !/メトロ|地下鉄|都営/.test(p.n), col = jr ? '#008f3c' : '#009bbf', nm = clean(p.n);
+      g.fillStyle = '#fff'; g.fillRect(x0, y0, 512, 128); g.fillStyle = col; g.fillRect(x0, y0, 512, 30); g.fillStyle = '#fff'; g.font = `900 20px ${FONT}`; g.textBaseline = 'middle'; g.fillText(jr ? 'JR  STATION' : 'METRO  STATION', x0 + 14, y0 + 16);
+      g.fillStyle = '#111'; g.font = `900 52px ${FONT}`; g.textAlign = 'center'; g.fillText(nm + (jr ? '駅' : ''), x0 + 256, y0 + 72, 480); g.font = `700 20px ${FONT}`; g.fillStyle = '#444'; g.fillText((p.e || '').replace(/ Station$/i, '') + ' Station', x0 + 256, y0 + 111, 480); g.textAlign = 'left';
+      let nx = p.nx, nz = p.nz, ox = p.x + nx * 2.2, oz = p.z + nz * 2.2; if (this.onRoad(ox, oz, 0.3) || this.inBuilding(ox, oz)) { ox = p.x; oz = p.z; if (this.onRoad(ox, oz, 0.3)) { const q = this.curbSpot(p.x, p.z); ox = q.x; oz = q.z; } }
+      const tx = nz, tz = -nx, uv = uvOf(x0 + 2, y0 + 2, 508, 124);
+      for (const sd of [-1, 1]) st.box(ox + tx * sd * 1.9, oz + tz * sd * 1.9, 0.2, 0.2, 0, 5.4, C('#3a3d42'));
+      st.box(ox, oz, 4.1, 0.24, 4.1, 5.3, C('#3a3d42'), Math.atan2(tz, tx)); face(sg, ox + nx * 0.13, 4.7, oz + nz * 0.13, nx, nz, 3.9, 0.95, uv); face(sg, ox - nx * 0.13, 4.7, oz - nz * 0.13, -nx, -nz, 3.9, 0.95, uv);
+      st.box(ox, oz, 4.4, 0.36, 5.3, 5.42, C(col), Math.atan2(tz, tx));
+    });
+    this.stTex = new THREE.CanvasTexture(cv); this.stTex.colorSpace = THREE.SRGBColorSpace; this.stTex.anisotropy = 4;
+    this.add(st.build(), this.mat(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { cast: true });
+    this.stSignMat = this.mat(new THREE.MeshLambertMaterial({ map: this.stTex, emissiveMap: this.stTex, emissive: 0xffffff, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
+    this.add(sg.build(), this.stSignMat, { cast: false });
   }
   poisNear(x, z, r) {
     const out = [], g0 = Math.floor((x - r) / 32), g1 = Math.floor((x + r) / 32), h0 = Math.floor((z - r) / 32), h1 = Math.floor((z + r) / 32);
@@ -792,7 +912,7 @@ export class District {
   }
   setNight(k) {
     setLandmarkNight(this, k);
-    for (const m of this.wallMats) m.emissiveIntensity = k * 0.95; this.shopMat.emissiveIntensity = 0.15 + k * 0.95; this.signMat.emissiveIntensity = 0.12 + k * 0.9; this.trainWin.emissiveIntensity = k;
+    for (const m of this.wallMats) m.emissiveIntensity = k * 0.95; this.shopMat.emissiveIntensity = 0.15 + k * 0.95; this.signMat.emissiveIntensity = 0.12 + k * 0.9; if (this.stSignMat) this.stSignMat.emissiveIntensity = 0.35 + k * 0.6; this.trainWin.emissiveIntensity = k;
     const g = Math.max(0, (k - 0.25) / 0.75); this.bulbMat.color.setHex(g > 0.1 ? 0xfff0c0 : 0x777766); this.haloMat.opacity = g * 0.9; this.poolMat.opacity = g * 0.3; this.halos.visible = this.pools.visible = g > 0.01;
   }
 
@@ -818,7 +938,7 @@ export class District {
   }
   dispose() {
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
-    for (const m of this.mats) m.dispose();
+    for (const m of this.mats) m.dispose(); if (this.stTex) this.stTex.dispose();
   }
 }
 

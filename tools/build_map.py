@@ -30,13 +30,19 @@ def runs(p):
     return res
 def nm(t): return t.get("name") or t.get("name:ja") or t.get("name:en") or ""
 def en(t): return t.get("name:en") or ""
-def height(t,area,wid):
+def tagh(t):
     try:
         if "height" in t: return round(float(t["height"].split()[0].replace("m","")),1)
     except: pass
     try:
-        if "building:levels" in t: return round(float(t["building:levels"])*3.6+2,1)
+        if "building:levels" in t: return round(float(t["building:levels"])*3.6+(float(t.get("roof:levels",0))*2.5)+2,1)
     except: pass
+    return None
+def height(t,area,wid):
+    h=tagh(t)
+    if h: return h
+    if t.get("building") in("hut","shed","kiosk","garage","toilets"): return 3.2
+    if t.get("building") in("house","detached","terrace"): return 7.5+int(wid)%3
     h=int(wid)%5
     if t.get("building") in("shrine","temple") or t.get("amenity")=="place_of_worship": return 9+h*1.5
     return round(6+h*3+min(18,math.sqrt(area)*0.5),1)
@@ -58,9 +64,17 @@ def addb(p,t,wid):
     try:
         if float(t.get("building:levels","1"))<=0 or t.get("layer","0").startswith("-"): return
     except: pass
-    b={"p":p,"h":height(t,a,wid)}
-    try: b["m"]=round(float(t.get("min_height",0)),1) or None
+    b={"p":p,"h":height(t,a,wid),"_t":tagh(t) is not None,"_a":a,"_c":(cx,cz),"_w":int(wid) if str(wid).isdigit() else hash(wid)}
+    try: b["m"]=round(float(t.get("min_height",0)),1) or (round(float(t["building:min_level"])*3.6,1) if "building:min_level" in t else None)
     except: b["m"]=None
+    if "building:part" in t: b["_part"]=1
+    for tk,key in (("building:colour","c"),("roof:colour","rc")):
+        if t.get(tk): b[key]=t[tk].strip().lower()
+    if t.get("roof:shape") in("gabled","hipped","pyramidal","dome","onion","skillion","round","half-hipped","gambrel","mansard"): b["rs"]=t["roof:shape"]
+    try:
+        if t.get("roof:height"): b["rh"]=round(float(t["roof:height"].split()[0]),1)
+    except: pass
+    if t.get("building:material") in("glass",) or t.get("building:facade:material")=="glass": b["g"]=1
     if not b["m"]: del b["m"]
     if nm(t): b["n"]=nm(t)
     if en(t): b["e"]=en(t)
@@ -127,5 +141,29 @@ for i,t in ntags.items():
     if t.get("cuisine"): d["c"]=t["cuisine"]
     if t.get("ref"): d["ref"]=t["ref"]
     out["poi"].append(d)
+# 带 building:part 的建筑外轮廓只保留碰撞；无高度标签的建筑按周边已标注建筑推算高度
+def inpoly(p,x,z):
+    c=False;j=len(p)-1
+    for i in range(len(p)):
+        xi,zi=p[i];xj,zj=p[j]
+        if (zi>z)!=(zj>z) and x<(xj-xi)*(z-zi)/(zj-zi+1e-9)+xi: c=not c
+        j=i
+    return c
+parts=[b for b in out["b"] if b.get("_part")]
+for b in out["b"]:
+    if b.get("_part"): continue
+    if any(inpoly(b["p"],*q["_c"]) for q in parts if abs(q["_c"][0]-b["_c"][0])<200 and abs(q["_c"][1]-b["_c"][1])<200): b["o"]=1
+grid=collections.defaultdict(list)
+for b in out["b"]:
+    if b["_t"] and not b.get("_part"): grid[(int(b["_c"][0]//60),int(b["_c"][1]//60))].append(b)
+for b in out["b"]:
+    if b["_t"] or b.get("k") in("shrine","temple","house","detached","hut","shed"): continue
+    gx,gz=int(b["_c"][0]//60),int(b["_c"][1]//60); near=[q for i in(-1,0,1) for j in(-1,0,1) for q in grid.get((gx+i,gz+j),[]) if math.hypot(q["_c"][0]-b["_c"][0],q["_c"][1]-b["_c"][1])<90 and q["h"]<120]
+    if len(near)>=3:
+        hs=sorted(q["h"] for q in near); ar=sorted(q["_a"] for q in near); mh=hs[len(hs)//2]; ma=ar[len(ar)//2]
+        k=max(0.55,min(1.45,(b["_a"]/ma)**0.3)); j=0.85+(b["_w"]%7)*0.05
+        b["h"]=round(max(4,min(mh*1.6,mh*k*j)),1)
+for b in out["b"]:
+    for k in [k for k in b if k.startswith("_")]: del b[k]
 print({k:len(v) for k,v in out.items()}); print([ (b["n"],b["h"]) for b in out["b"] if b.get("n") and b["h"]>60])
 json.dump(out,open(OUT,"w"),ensure_ascii=False,separators=(",",":"))
