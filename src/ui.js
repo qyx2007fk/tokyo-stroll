@@ -13,6 +13,8 @@ export function mapIcon(g, m, x, y, k = 1) {
   } else if (m.t === 'npc') {
     g.beginPath(); g.moveTo(0, -9); g.lineTo(8, 0); g.lineTo(0, 9); g.lineTo(-8, 0); g.closePath(); g.fillStyle = m.hot ? '#ff3fae' : '#a2457d'; g.fill(); g.stroke();
     g.fillStyle = '#fff'; g.font = '900 10px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.hot ? '!' : '♥', 0, 0.5);
+  } else if (m.t === 'home') {
+    g.beginPath(); g.moveTo(0, -9); g.lineTo(9, -1); g.lineTo(6, -1); g.lineTo(6, 8); g.lineTo(-6, 8); g.lineTo(-6, -1); g.lineTo(-9, -1); g.closePath(); g.fillStyle = '#ff3b30'; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillRect(-2, 2, 4, 6);
   } else { g.beginPath(); g.arc(0, 0, m.r || 3, 0, 7); g.fillStyle = m.c || '#fff'; g.fill(); g.stroke(); }
   g.restore();
 }
@@ -191,8 +193,8 @@ export class UI {
       h += `<div class="card"><b>扭蛋「东京名物」</b> <small>${got} / ${GACHA.length}${got === GACHA.length ? ' COMPLETE!' : ''}</small><br>` + GACHA.map(([n]) => `<span class="lm ${gc[n] ? 'ok' : ''}">${gc[n] ? esc(n) + (gc[n] > 1 ? ' ×' + gc[n] : '') : '？？？'}</span>`).join('') + '</div>';
       h += `<div class="card"><b>美食手帐</b> <small>${(game.s.gourmet || []).length} 家</small><br>${(game.s.gourmet || []).slice(-24).map(n => `<span class="lm ok">${esc(n)}</span>`).join('') || '还没在外面吃过饭'}</div>`;
     } else {
-      h = `<h2>系统 SYSTEM</h2><div class="card">WASD/方向键 移动 · Shift 奔跑 · 空格 跳跃 · 鼠标 视角（点击画面锁定）<br>E 互动/对话 · B 骑车 · T 路边拦出租车 · Tab/Esc 菜单 · M 地图 · 触屏：左摇杆移动、右侧滑动视角<br>在车站/地铁口可乘车前往其他街区或回家休息。活动会消耗时段，属性提升后可推进协助人剧情。</div>
-      <div class="btn" id="b-music">音乐：${game.s.music ? '开' : '关'}</div><div class="btn" id="b-time">跳到下一时段</div><div class="btn" id="b-reset">重置存档</div>
+      h = `<h2>系统 SYSTEM</h2><div class="card">WASD/方向键 移动 · Shift 奔跑 · 空格 跳跃 · 鼠标 视角（点击画面锁定）<br>E 互动/对话 · B 骑车 · T 路边拦出租车 · H 快速回家 · Tab/Esc 菜单 · M 地图 · 触屏：左摇杆移动、右侧滑动视角<br>在车站/地铁口可乘车前往其他街区或回家休息。活动会消耗时段，属性提升后可推进协助人剧情。</div>
+      <div class="btn" id="b-home">快速回家（H）</div><div class="btn" id="b-shop">手机网购</div><div class="btn" id="b-music">音乐：${game.s.music ? '开' : '关'}</div><div class="btn" id="b-time">跳到下一时段</div><div class="btn" id="b-reset">重置存档</div>
       <div class="card"><small>地图数据 © OpenStreetMap contributors (ODbL)。本作为同人致敬作品，与 ATLUS / SEGA 无关。</small></div>`;
     }
     body.innerHTML = h;
@@ -200,16 +202,17 @@ export class UI {
     if (t === 3) {
       const g = $('bigmap').getContext('2d'), sc = world.mapScale, X = v => (v + 500) * sc;
       g.drawImage(world.mapCanvas, 0, 0);
-      for (const p of world.pois) { if (p.kind.act === 'station') mapIcon(g, { t: 'st' }, X(p.x), X(p.z), 1.3); else if (p.lm) mapIcon(g, { t: 'lm', on: game.found.has(p.id) }, X(p.x), X(p.z), 1.4); }
+      for (const p of world.pois) { if (p.k === 'home') mapIcon(g, { t: 'home' }, X(p.x), X(p.z), 1.6); else if (p.kind.act === 'station') mapIcon(g, { t: 'st' }, X(p.x), X(p.z), 1.3); else if (p.lm) mapIcon(g, { t: 'lm', on: game.found.has(p.id) }, X(p.x), X(p.z), 1.4); }
       for (const c of this.ctx.npcs) mapIcon(g, { t: 'npc', hot: c.mark && c.mark.visible }, X(c.x), X(c.z), 1.6);
       g.save(); g.translate(X(player.pos.x), X(player.pos.z)); g.rotate(Math.PI - player.yaw); g.fillStyle = '#fff'; g.strokeStyle = '#e60012'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -18); g.lineTo(12, 13); g.lineTo(0, 6); g.lineTo(-12, 13); g.closePath(); g.stroke(); g.fill(); g.restore();
       const lg = $('mlg').getContext('2d'); lg.font = '900 17px ' + getComputedStyle(document.body).fontFamily; lg.textBaseline = 'middle';
-      [[{ t: 'st' }, '车站'], [{ t: 'lm', on: true }, '地标（已打卡）'], [{ t: 'lm' }, '地标（未发现）'], [{ t: 'npc', hot: true }, '协助人（可推进）'], [{ t: 'npc' }, '协助人']].forEach(([m, n], i) => { mapIcon(lg, m, 16, 18 + i * 33, 1.3); lg.fillStyle = '#fff'; lg.fillText(n, 36, 19 + i * 33); });
+      [[{ t: 'st' }, '车站'], [{ t: 'lm', on: true }, '地标（已打卡）'], [{ t: 'lm' }, '地标（未发现）'], [{ t: 'npc', hot: true }, '协助人（可推进）'], [{ t: 'npc' }, '协助人'], [{ t: 'home' }, '我的家']].forEach(([m, n], i) => { mapIcon(lg, m, 16, 18 + i * 33, 1.3); lg.fillStyle = '#fff'; lg.fillText(n, 36, 19 + i * 33); });
       g.fillStyle = '#fff'; g.font = '900 15px sans-serif'; g.strokeStyle = '#000'; g.lineWidth = 3;
       for (const p of world.landmarks) if (game.found.has(p.id)) { g.strokeText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); g.fillText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); }
     }
     if (t === 5) {
       $('b-music').onclick = () => { this.ctx.toggleMusic(); this.tab(5); };
+      $('b-home').onclick = () => { this.closePause(); this.ctx.goHome(); }; $('b-shop').onclick = () => { this.closePause(); this.ctx.netShop(); };
       $('b-time').onclick = () => { this.closePause(); this.ctx.skipTime(); };
       $('b-reset').onclick = () => { if (confirm('确定要删除存档并重新开始吗？')) { localStorage.removeItem('tokyo-stroll-save'); location.reload(); } };
     }

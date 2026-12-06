@@ -244,6 +244,41 @@ const THEMES = {
       r.box(1.6, 0.9, 0.6, 0x1b1b1e, 4.4, 0, -2.8, { solid: 1, ry: -Math.PI / 2 }); const tt = r.cyl(0.2, 0.2, 0.02, 0x111111, 4.4, 0.92, -2.4); r.anim.push(dt => tt.rotation.y += dt * 3.5); r.box(0, 0.2, 0, mat(0x111111), 4.4, 0.95, -3.2, { geo: new THREE.TorusGeometry(0.1, 0.02, 6, 16, Math.PI) });
       counter(r, 4, 2.8, 2.2, 0, { c: 0x4a3220, top: 0x2a2a2a }); poster(r, 'right', 0.2, 1.7, 1.0, 1.4, 'JAZZ NIGHT', 'LIVE 每周五', ['#e6b800', '#3a1e10']); r.npc(4, 3.6, Math.PI, { clerk: 1, name: '店长' }); r.npc(-1.5, 0.2, Math.PI / 2, { name: '乐迷' });
       r.spot('试听台', 3.5, -2.6, has(/试听/)); r.spot('收银台', 4, 1.9, null, { def: 1 }); } },
+  home: { size: [9, 8, 2.7], floor: ['wood', '#b88a5a', '#8a6440'], wall: ['#f4efe6', '#c9b89a', '#e6dccb'], light: 'pendant', warm: true, clerk: CL(0xffffff), chat: ['「……」'],
+    build(r, p) {
+      const H = p.home || { parcels: 0, deco: [] }, has = k => H.deco.includes(k), m = re => o => re.test(o.l), D = 8;
+      r.cyl(0.4, 0.4, 0.05, glow(0xfff6e8), 0, 2.62, -0.8, { cast: false }); r.light(0, 2.4, -0.8, 0xfff0dc, 6, 10);
+      // 床
+      r.box(2.3, 0.32, 1.5, 0x7a5a3a, -3.25, 0, -3.15, { solid: true }); r.box(2.2, 0.16, 1.42, 0xf4f4f0, -3.25, 0.32, -3.15); r.box(1.5, 0.12, 1.46, 0x2f4f8f, -2.9, 0.46, -3.15); r.box(0.5, 0.14, 0.9, 0xffffff, -4.1, 0.48, -3.15); r.box(0.08, 0.9, 1.5, 0x7a5a3a, -4.42, 0, -3.15);
+      r.spot('床', -3.0, -2.1, m(/睡觉/));
+      // 书桌与电脑
+      r.box(1.7, 0.05, 0.7, 0xd9c7a8, 2.9, 0.72, -3.55, { solid: true }); for (const sx of [-0.8, 0.8]) r.box(0.05, 0.72, 0.66, 0x6b5a45, 2.9 + sx, 0, -3.55);
+      r.box(0.8, 0.5, 0.05, 0x15151a, 2.9, 0.8, -3.75); r.box(0.72, 0.42, 0.01, glow(0x4fa3ff), 2.9, 0.84, -3.72); r.box(0.45, 0.02, 0.15, 0x2a2a2a, 2.9, 0.77, -3.35);
+      r.box(0.5, 0.45, 0.5, 0x2a2c30, 2.9, 0, -2.85); r.box(0.5, 0.5, 0.06, 0x2a2c30, 2.9, 0.45, -2.6);
+      r.spot('书桌 · 电脑', 2.9, -2.2, m(/自习|网购/), { def: 1 });
+      // 书架
+      r.box(0.35, 1.8, 1.4, 0x8a6a4a, 4.25, 0, -3.1, { solid: true }); for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) r.item('box', null, 4.18, 0.08 + i * 0.44, -3.62 + j * 0.17, r.pick(PAL.book), 0.25, 0.3, 0.12);
+      // 衣柜
+      r.box(0.62, 2.1, 1.8, 0xc9b08a, -4.18, 0, 0.6, { solid: true }); r.box(0.02, 1.9, 0.02, 0x6b5a45, -3.86, 0.1, 0.6); r.spot('衣柜', -3.4, 0.6, m(/换衣服/));
+      // 厨房
+      r.box(0.7, 0.9, 2.4, 0xe8e4dc, 4.12, 0, 0.9, { solid: true }); r.box(0.72, 0.04, 2.42, 0x9aa0a6, 4.12, 0.9, 0.9, { m: 0.6, r: 0.3 }); r.box(0.4, 0.05, 0.5, 0x6f757c, 4.12, 0.92, 0.4); r.box(0.5, 0.02, 0.5, 0x15151a, 4.12, 0.93, 1.5); r.box(0.7, 1.5, 0.65, 0xf2f2f2, 4.12, 0, 2.5, { solid: true });
+      r.spot('厨房', 3.4, 1.1, m(/做饭/));
+      // 矮桌与地毯
+      r.box(2.6, 0.01, 1.8, 0xc76b4a, -0.2, 0, -0.6, { cast: false }); r.box(1.1, 0.06, 0.7, 0x8a6a4a, -0.2, 0.3, -0.6, { solid: true }); for (const [a, b] of [[-0.5, -0.3], [0.5, -0.3], [-0.5, 0.3], [0.5, 0.3]]) r.box(0.06, 0.3, 0.06, 0x6b5a45, -0.2 + a, 0, -0.6 + b);
+      r.cyl(0.05, 0.04, 0.1, 0xffffff, -0.1, 0.36, -0.6);
+      // 玄关与包裹
+      r.box(1.9, 0.12, 1.2, 0x8f8a80, 0, 0, D / 2 - 0.6, { cast: false }); r.box(0.35, 0.9, 1.1, 0x8a6a4a, -1.6, 0, D / 2 - 0.7, { solid: true });
+      for (let i = 0; i < Math.min(6, H.parcels); i++) { const s = 0.38 + (i % 3) * 0.08, x = 1.5 + (i % 2) * 0.55, y = Math.floor(i / 2) * 0.42, z = D / 2 - 1.5 + (i % 3) * 0.1; r.box(s * 1.3, s, s, 0xc8955a, x, y, z, { ry: i * 0.3 }); r.box(s * 1.3 + 0.01, 0.01, 0.08, 0xe8e0c8, x, y + s, z, { ry: i * 0.3 }); }
+      if (H.parcels) r.solid(1.8, D / 2 - 1.5, 1.3, 0.7);
+      r.spot(H.parcels ? `包裹 ×${H.parcels}` : '玄关', 1.0, D / 2 - 2.1, m(/拆包裹/));
+      // 网购家具
+      if (has('plant')) { r.cyl(0.25, 0.2, 0.45, 0xd8d0c0, -4.0, 0, -1.4); for (let i = 0; i < 7; i++) r.box(0.45, 0.04, 0.3, 0x2f7a3a, -4.0 + Math.cos(i) * 0.2, 0.6 + i * 0.12, -1.4 + Math.sin(i * 2) * 0.2, { ry: i * 0.9, rx: 0.4 }); r.solid(-4.0, -1.4, 0.6, 0.6); r.spot('植物', -3.3, -1.4, m(/浇水/)); }
+      if (has('poster')) poster(r, 'right', -1.4, 1.6, 0.8, 1.1, 'PHANTOM', 'TAKE YOUR HEART', ['#e60012', '#0b0b0d']);
+      if (has('lamp')) { r.cyl(0.18, 0.18, 0.04, 0x2a2a2a, -1.9, 0, -3.6); r.cyl(0.02, 0.02, 1.5, 0x2a2a2a, -1.9, 0, -3.6); r.cyl(0.18, 0.25, 0.3, glow(0xffe2b0), -1.9, 1.5, -3.6); r.light(-1.9, 1.6, -3.3, 0xffc890, 5, 6); r.solid(-1.9, -3.6, 0.4, 0.4); }
+      if (has('sofa')) { r.box(1.0, 0.45, 0.9, 0x5a8a4a, -1.8, 0, 1.0, { solid: true }); r.box(1.0, 0.4, 0.3, 0x4f7a42, -1.8, 0.45, 0.7); r.spot('懒人沙发', -1.8, 1.9, m(/沙发/)); }
+      if (has('aquarium')) { r.box(1.0, 0.7, 0.4, 0x2a2c30, 0.8, 0, -3.65, { solid: true }); r.box(0.95, 0.5, 0.36, glow(0x3fb6d8), 0.8, 0.72, -3.65); for (let i = 0; i < 5; i++) r.item('ball', null, 0.45 + i * 0.17, 0.85 + (i % 2) * 0.15, -3.6, PAL.pop[i], 0.08, 0.05, 0.03); r.spot('鱼缸', 0.8, -2.9, m(/鱼缸/)); }
+      if (has('console')) { r.box(1.3, 0.45, 0.45, 0x2a2c30, -0.9, 0, -3.7, { solid: true }); r.box(1.2, 0.7, 0.05, 0x0b0b0d, -0.9, 0.5, -3.78); r.box(1.1, 0.62, 0.01, glow(0x7a4fff), -0.9, 0.54, -3.75); r.box(0.3, 0.06, 0.22, 0xf2f2f2, -0.6, 0.45, -3.6); r.spot('电视 · 游戏机', -0.9, -2.7, m(/游戏/)); }
+    } },
 };
 THEMES.sell = THEMES.figure;
 export const hasInterior = act => !!THEMES[act];

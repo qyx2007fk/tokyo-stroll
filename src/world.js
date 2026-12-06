@@ -771,7 +771,7 @@ export class District {
   buildPois() {
     this.pois = []; this.pg = new Map(); this.landmarks = [];
     const seenLm = new Set(), seen = new Set();
-    const push = (x, z, k, n, e, extra) => {
+    const push = this._push = (x, z, k, n, e, extra) => {
       if (Math.abs(x) > BOUND.x - 4 || Math.abs(z) > BOUND.z - 4) return;
       const key = k + '|' + n + '|' + Math.round(x / 6) + '|' + Math.round(z / 6); if (seen.has(key)) return; seen.add(key);
       const door = this.doorFor(x, z), kind = kindOf(k);
@@ -857,6 +857,7 @@ export class District {
     this.stSignMat = this.mat(new THREE.MeshLambertMaterial({ map: this.stTex, emissiveMap: this.stTex, emissive: 0xffffff, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
     this.add(sg.build(), this.stSignMat, { cast: false });
   }
+  addPoi(x, z, k, n) { this._push(x, z, k, n); }
   poisNear(x, z, r) {
     const out = [], g0 = Math.floor((x - r) / 32), g1 = Math.floor((x + r) / 32), h0 = Math.floor((z - r) / 32), h1 = Math.floor((z + r) / 32);
     for (let gx = g0; gx <= g1; gx++) for (let gz = h0; gz <= h1; gz++) { const l = this.pg.get(gx + ',' + gz); if (!l) continue; for (const p of l) { const dd = Math.hypot(p.x - x, p.z - z); if (dd < r) { p._d = dd; out.push(p); } } }

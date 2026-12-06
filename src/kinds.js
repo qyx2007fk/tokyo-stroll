@@ -32,3 +32,4 @@ export const kindOf = k => KINDS[k] || K('店铺', '#777', 'look');
 export const LANDMARK_KINDS = new Set(['artwork', 'attraction', 'museum', 'viewpoint', 'place_of_worship', 'mall', 'department_store', 'theatre', 'cinema', 'gallery', 'station']);
 KINDS.shrine = KINDS.temple = KINDS.place_of_worship;
 KINDS.train_station = KINDS.station;
+KINDS.home = K('自宅', '#ff3b30', 'home');

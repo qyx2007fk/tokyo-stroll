@@ -25,8 +25,14 @@ export const OUTFITS = {
   street: { zh: '黄黑街头潮牌', price: 6800, charm: 2, look: { top: 0xf0c419, bottom: 0x111111, accent: 0x111111, hat: 0x111111 } },
   yukata: { zh: '藏青浴衣', price: 9800, charm: 3, district: 'asakusa', look: { top: 0x1d3b6e, bottom: 0x1d3b6e, accent: 0xd4a017, shoe: 0x8a5a34 } },
   suit: { zh: '炭灰西装', price: 12000, charm: 3, look: { top: 0x2b2f3a, bottom: 0x2b2f3a, accent: 0x8a1a2a } },
+  baseball: { zh: '复古棒球夹克', price: 7800, charm: 2, shop: 'net', look: { top: 0x1d3b6e, bottom: 0x22232b, accent: 0xf2f2ee, hat: 0x1d3b6e } },
+  pastel: { zh: '粉彩针织开衫', price: 5200, charm: 1, shop: 'net', look: { top: 0xf7c6d9, bottom: 0xe8e0d0, accent: 0xffffff } },
   phantom: { zh: '怪盗风长大衣', price: 25000, charm: 5, shop: 'dept', look: { top: 0x0c0c0e, bottom: 0x0c0c0e, accent: 0xe60012, shoe: 0x6a0a10 } },
 };
+// 网购：商品与家具（包裹送到家，拆开后生效）
+export const NET_ITEMS = [['book', 700], ['cd', 1600], ['figure', 2800], ['p_cat', 1800], ['p_dog', 1800], ['p_panda', 1800], ['sweets', 650], ['medicine', 650]];
+export const DECO = { plant: { zh: '观叶植物（龟背竹）', price: 2400, fx: '每天浇水 温柔↑' }, poster: { zh: '怪盗团海报', price: 1200, fx: '魅力↑', st: { charm: 1 } }, lamp: { zh: '间接照明落地灯', price: 4800, fx: '睡觉时 魅力↑' },
+  sofa: { zh: '懒人沙发', price: 8800, fx: '沙发看书 · 睡觉时 温柔↑' }, aquarium: { zh: '热带鱼缸', price: 12000, fx: '看鱼 知识/温柔↑' }, console: { zh: '家用游戏机 + 电视', price: 29800, fx: '在家打游戏 灵巧/胆量↑' } };
 // 扭蛋「东京名物」系列，w 为权重
 export const GACHA = [
   ['八公', 10], ['雷门灯笼', 10], ['招财猫', 10], ['达摩', 10], ['山手线电车', 9], ['熊猫', 9], ['人形烧', 9], ['可丽饼', 8], ['和光钟楼', 6], ['怪兽头像', 5], ['东京塔', 3], ['晴空塔', 1.5],
@@ -117,13 +123,15 @@ export const ACTS = {
   stall: { intro: '「来来来，刚出锅的！」', meal: true, opts: [A('吃点小吃', { cost: 500, st: { guts: 1 }, msg: '站着吃完，热乎乎的。' }), A('买鲷鱼烧', { cost: 300, item: 'taiyaki' })] },
   pachinko: { intro: '震耳欲聋的钢珠声。', deny: '「未成年人禁止入内。」', need: ['guts', 99], opts: [] },
   art: { intro: '', opts: [A('仔细欣赏', { st: { know: 1 }, msg: '驻足欣赏了一会儿，若有所悟。' })] },
+  home: { intro: '我回来了。', opts: [A('睡觉（到次日上午）', { sp: 'sleep' }), A('在书桌前自习', { time: 1, st: { know: 2 }, msg: '安静的房间里效率很高。' }), A('用电脑网购', { sp: 'shop' }), A('拆包裹', { sp: 'unbox' }), A('换衣服', { sp: 'outfit' }), A('自己做饭', { cost: 300, time: 1, st: { kind: 1, dex: 1 }, msg: '用超市买的食材做了一份咖喱，味道还不错。' }),
+    A('打游戏', { deco: 'console', time: 1, st: { dex: 2, guts: 1 }, msg: '一口气打通了一个关卡。' }), A('给植物浇水', { deco: 'plant', daily: 'water', st: { kind: 1 }, msg: '龟背竹的新叶子舒展开了。' }), A('看鱼缸发呆', { deco: 'aquarium', time: 1, st: { know: 1, kind: 1 }, msg: '看着热带鱼游来游去，脑袋放空了。' }), A('窝在懒人沙发里看书', { deco: 'sofa', time: 1, st: { know: 2, charm: 1 }, msg: '舒服得差点睡着，但书看完了。' })] },
   look: { intro: '', opts: [A('从外面看看', { msg: '看了看，没什么特别要办的事。' })] },
   dept: { intro: '欢迎光临。', opts: [A('逛逛服装楼层', { sp: 'outfit' }), A('买伴手礼点心', { cost: 600, item: 'sweets' }), A('在屋顶花园休息', { time: 1, st: { kind: 1, know: 1 }, msg: '在屋顶眺望东京的街景。' })] },
 };
 
 export class Game {
   constructor() { this.reset(); }
-  reset() { this.s = { day: 0, period: 1, money: 6000, stats: { know: 0, guts: 0, dex: 0, kind: 0, charm: 0 }, items: {}, found: [], ranks: {}, flags: {}, district: 'shibuya', pos: null, steps: 0, music: true, outfits: ['school'], outfit: 'school', gacha: {}, gourmet: [], aff: {}, bike: false, suica: false }; this.found = new Set(); }
+  reset() { this.s = { day: 0, period: 1, money: 6000, stats: { know: 0, guts: 0, dex: 0, kind: 0, charm: 0 }, items: {}, found: [], ranks: {}, flags: {}, district: 'shibuya', pos: null, steps: 0, music: true, outfits: ['school'], outfit: 'school', gacha: {}, gourmet: [], aff: {}, bike: false, suica: false, parcels: [], deco: [] }; this.found = new Set(); }
   load() { try { const j = JSON.parse(localStorage.getItem('tokyo-stroll-save')); if (j && j.stats) { this.s = Object.assign(this.s, j); this.found = new Set(this.s.found); return true; } } catch (e) { } return false; }
   hasSave() { try { return !!localStorage.getItem('tokyo-stroll-save'); } catch (e) { return false; } }
   save() { this.s.found = [...this.found]; try { localStorage.setItem('tokyo-stroll-save', JSON.stringify(this.s)); } catch (e) { } }

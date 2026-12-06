@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { loadDistrict, BOUND } from './world.js';
 import { Player, Crowd, Traffic, makeHuman, animateHuman } from './chars.js';
-import { Game, DISTRICTS, CONFIDANTS, ACTS, PERIODS, STATS, ITEMS, OUTFITS, GACHA, PLUSH, LIKES } from './game.js';
-import { TransitUI, stationFor } from './transit.js';
+import { Game, DISTRICTS, CONFIDANTS, ACTS, PERIODS, STATS, ITEMS, OUTFITS, GACHA, PLUSH, LIKES, DECO, NET_ITEMS } from './game.js';
+import { TransitUI, stationFor, route } from './transit.js';
 import { UI } from './ui.js';
 import { Interior, hasInterior } from './interior.js';
 import { Sfx } from './audio.js';
@@ -104,6 +104,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyT') hailTaxi();
   else if (e.code === 'Tab' || e.code === 'Escape') openPause(0);
   else if (e.code === 'KeyM') openPause(3);
+  else if (e.code === 'KeyH') goHome();
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -151,6 +152,7 @@ function readInput() {
 async function enterDistrict(id, pos, stId) {
   if (world) { scene.remove(world.group); world.dispose(); for (const n of npcs) scene.remove(n.model); ui.clearBubbles(); }
   world = await loadDistrict(id, { ll: DISTRICTS[id].ll }); scene.add(world.group); game.s.district = id;
+  if (id === HOME.d) { world.addPoi(HOME.at[0], HOME.at[1], 'home', HOME.n); const hp = homePoi(); if (hp) homeSign(hp); }
   if (stId) { const sts = world.pois.filter(p => p.kind.act === 'station'), sp = sts.find(p => stationFor(p.n, id)?.id === stId) || sts[0]; if (sp) pos = [sp.x, sp.z]; }
   const D = DISTRICTS[id], p = world.findFree(...(pos || D.spawn));
   player.pos.set(p.x, 0, p.z); crowd.reset(world); traffic.reset(world);
@@ -173,7 +175,7 @@ function findTarget() {
   const p = player.pos; if (inside) return inside.near(p);
   for (const n of npcs) if (Math.hypot(n.x - p.x, n.z - p.z) < 2.6) return { type: 'conf', n, text: `与 ${n.c.name} 交谈`, sub: n.c.title };
   const near = world.poisNear(p.x, p.z, 3.6).sort((a, b) => a._d - b._d)[0];
-  if (near) return { type: 'poi', p: near, text: near.n, sub: near.kind.zh + (hasInterior(near.kind.act) && near.kind.act !== 'station' ? ' · 进入店内' : '') + (near.lm && !game.found.has(near.id) ? ' · 地标' : '') };
+  if (near) return { type: 'poi', p: near, text: near.n, sub: near.kind.zh + (hasInterior(near.kind.act) && near.kind.act !== 'station' ? (near.k === 'home' ? ' · 进屋' : ' · 进入店内') : '') + (near.lm && !game.found.has(near.id) ? ' · 地标' : '') };
   const c = crowd.nearest(p, 1.9); if (c) return { type: 'npc', c, text: '搭话', sub: '路人' };
   return null;
 }
@@ -189,7 +191,8 @@ async function interact() {
 }
 async function passTime(n) {
   const nd = game.s.period + n > 3;
-  await ui.fade(async () => { game.advance(n); applyEnv(true); }, nd ? '翌日' : PERIODS[(game.s.period + n) % 4]);
+  const a0 = arrived().length; await ui.fade(async () => { game.advance(n); applyEnv(true); }, nd ? '翌日' : PERIODS[(game.s.period + n) % 4]);
+  if (arrived().length > a0) ui.toast('网购的包裹已送到家门口　<b>H</b> 快速回家', true);
   endRental();
   const d = game.date(); if (nd) ui.banner(`${d.m}/${d.d}`, `周${d.wd} · ${PERIODS[game.s.period]}`, `今日加成：${STATS[game.bonusStat()]} ×2`);
 }
@@ -210,12 +213,12 @@ async function visit(p, idx, title) {
   }
   const list = idx ? idx.map(k => act.opts[k]) : act.opts;
   for (;;) {
-    const lock = o => (o.need && game.lv(o.need[0]) < o.need[1]) || (o.night && game.s.period < 2);
-    const opts = list.map(o => { const c = o.cost ? game.disc(o.cost) : 0; return { l: (o.need ? '★ ' : '') + o.l, off: c > game.s.money || lock(o), sub: lock(o) ? (o.need && game.lv(o.need[0]) < o.need[1] ? `需要 ${STATS[o.need[0]]} Lv${o.need[1]}` : '傍晚以后') : [c ? `¥${c}${c < o.cost ? `（原价${o.cost}）` : ''}` : '', o.earn ? `+¥${game.wage(o.earn)}` : '', o.money ? `+¥${o.money}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }; });
+    const lock = o => (o.need && game.lv(o.need[0]) < o.need[1]) || (o.night && game.s.period < 2) || (o.deco && !game.s.deco.includes(o.deco)) || (o.daily && game.s.flags[o.daily] === game.s.day);
+    const opts = list.map(o => { const c = o.cost ? game.disc(o.cost) : 0; return { l: (o.need ? '★ ' : '') + o.l, off: c > game.s.money || lock(o), sub: lock(o) ? (o.need && game.lv(o.need[0]) < o.need[1] ? `需要 ${STATS[o.need[0]]} Lv${o.need[1]}` : o.deco && !game.s.deco.includes(o.deco) ? `需要家具：${DECO[o.deco].zh}（网购）` : o.daily && game.s.flags[o.daily] === game.s.day ? '今天已经做过了' : '傍晚以后') : [c ? `¥${c}${c < o.cost ? `（原价${o.cost}）` : ''}` : '', o.earn ? `+¥${game.wage(o.earn)}` : '', o.money ? `+¥${o.money}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }; });
     const i = await ui.choose(title || p.n, (title ? p.n + ' · ' : '') + kind.zh + (p.e ? ' · ' + p.e : '') + (act.intro ? ' — ' + act.intro : ''), opts);
     if (i < 0) return; const o = list[i];
     if (o.sp) { give({ cost: o.cost }); const r = await special(o.sp, p); game.save(); if (r === 'leave') return; continue; }
-    give({ ...o, cost: o.cost && game.disc(o.cost), earn: o.earn && game.wage(o.earn) }); let st = o.st ? { ...o.st } : {};
+    give({ ...o, cost: o.cost && game.disc(o.cost), earn: o.earn && game.wage(o.earn) }); if (o.daily) game.s.flags[o.daily] = game.s.day; let st = o.st ? { ...o.st } : {};
     if (st.know && o.time) st.know += Math.floor((game.lv('know') - 1) / 2);
     if (act.meal && o.cost && !game.s.gourmet.includes(p.n)) { game.s.gourmet.push(p.n); ui.toast(`美食手帐 +1　<b>${p.n}</b>`, true); if (game.s.gourmet.length % 5 === 0) st.charm = (st.charm || 0) + 1; }
     if (o.rnd) { const ks = Object.keys(STATS); st[ks[Math.floor(Math.random() * ks.length)]] = o.rnd; }
@@ -234,11 +237,14 @@ async function enterShop(p) {
   const act = ACTS[p.kind.act];
   await ui.fade(async () => {
     outSt = { x: player.pos.x, z: player.pos.z, yaw: player.yaw, ride: player.riding, dist: camDist, pitch: camPitch };
-    if (player.riding) player.ride(false);
-    inside = new Interior(p, p.kind.act, act.opts); scene.remove(player.model); inside.scene.add(player.model);
-    player.pos.set(inside.spawn.x, 0, inside.spawn.z); player.yaw = Math.PI; camDist = Math.min(camDist, 3.2); camPitch = 0.22; snapCamera(); ui.clearBubbles();
+    openInterior(p);
   }, p.n);
   sfx.up(); ui.toast(`<b>${p.n}</b>　${act.intro || '欢迎光临'}`);
+}
+function openInterior(p) {
+  if (player.riding) player.ride(false);
+  inside = p.kind.act === 'home' ? homeInterior(p) : new Interior(p, p.kind.act, ACTS[p.kind.act].opts); scene.remove(player.model); inside.scene.add(player.model);
+  player.pos.set(inside.spawn.x, 0, inside.spawn.z); player.yaw = Math.PI; camDist = Math.min(camDist, 3.2); camPitch = 0.22; snapCamera(); ui.clearBubbles();
 }
 async function exitShop() {
   await ui.fade(async () => {
@@ -312,7 +318,7 @@ async function special(sp, p) {
       if (i < it.length) { s.items[it[i]]--; give({ money: SELL[it[i]] }); } else { let m = 0; for (const [n] of dup) { m += (s.gacha[n] - 1) * Math.round(120 * (1 + (game.lv('guts') - 1) * 0.1)); s.gacha[n] = 1; } give({ money: m }); }
     }
   } else if (sp === 'outfit') {
-    const act = p.kind.act, list = Object.entries(OUTFITS).filter(([k, o]) => k !== 'school' && (!o.shop || o.shop === act) && (!o.district || o.district === world.id) || s.outfits.includes(k));
+    const act = p.kind.act, list = Object.entries(OUTFITS).filter(([k, o]) => act === 'home' ? s.outfits.includes(k) : k !== 'school' && (!o.shop || o.shop === act) && (!o.district || o.district === world.id) || s.outfits.includes(k));
     for (;;) {
       const opts = list.map(([k, o]) => ({ l: (s.outfit === k ? '▶ ' : '') + o.zh, sub: s.outfits.includes(k) ? (s.outfit === k ? '穿着中' : '已拥有 · 换上') : `¥${game.disc(o.price).toLocaleString()} · 魅力↑`, off: !s.outfits.includes(k) && s.money < game.disc(o.price) }));
       const i = await ui.choose(p.n, '服装 · 买下后可随时在店里换装', opts); if (i < 0) return;
@@ -327,8 +333,78 @@ async function special(sp, p) {
     if (s.bike || s.rent) { give({ money: 165 }); await ui.say('', '已经有车可以骑了。'); return; }
     s.rent = true; player.ride(true); await ui.say('', '租下了一辆共享单车（本时段内有效，坐车时自动归还）。按 B 键上车/下车。'); return 'leave';
   } else if (sp === 'taxi') { await taxi(); return 'leave'; }
+  else if (sp === 'sleep') { await sleepHome(); return 'leave'; }
+  else if (sp === 'shop') await netShop();
+  else if (sp === 'unbox') { await unbox(); return 'leave'; }
 }
 function arrive() { const D = DISTRICTS[world.id]; ui.banner(D.en, D.ja, D.desc); }
+// ---------- 自宅 / 网购 ----------
+const HOME = { d: 'shibuya', at: [-150, 40], n: '我的家（神泉町公寓）' };
+const tick = () => game.s.day * 4 + game.s.period, arrived = () => game.s.parcels.filter(q => q.due <= tick());
+const homePoi = () => world.pois.find(q => q.k === 'home');
+const parcelName = q => q.t === 'item' ? ITEMS[q.k] : q.t === 'outfit' ? OUTFITS[q.k].zh : DECO[q.k].zh;
+function homeSign(p) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#ff3b30'; g.beginPath(); g.moveTo(128, 6); g.lineTo(226, 62); g.lineTo(196, 62); g.lineTo(196, 122); g.lineTo(60, 122); g.lineTo(60, 62); g.lineTo(30, 62); g.closePath(); g.fill(); g.lineWidth = 6; g.strokeStyle = '#000'; g.stroke();
+  g.fillStyle = '#fff'; g.font = '900 40px Arial'; g.textAlign = 'center'; g.fillText('HOME', 128, 108);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), fog: false })); s.scale.set(2.4, 1.2, 1); s.position.set(p.x, 4.4, p.z); s.renderOrder = 10; world.group.add(s);
+}
+function homeInterior(p) { p.home = { parcels: arrived().length, deco: game.s.deco.slice() }; return new Interior(p, 'home', ACTS.home.opts); }
+function rebuildHome() { const x = player.pos.x, z = player.pos.z, p = inside.p; inside.scene.remove(player.model); inside.dispose(); inside = homeInterior(p); inside.scene.add(player.model); player.pos.set(x, 0, z); }
+async function goHome() {
+  if (ui.busy || !started || acting) return; if (inside && inside.p.k === 'home') { ui.toast('已经在家里了'); return; }
+  acting = true;
+  try {
+    const here = world.id === HOME.d, hp = here && homePoi(), dm = hp ? Math.hypot(hp.x - player.pos.x, hp.z - player.pos.z) : 0;
+    const a = !here && stationFor('', world.id), tr = a && route(a.id, '渋谷');
+    const km = here ? dm / 1000 : kmTo(HOME.d) + 0.8, taxiF = Math.max(500, Math.round((500 + km * 420) / 10) * 10), trF = tr ? Math.round(tr.fare * (game.s.suica ? 0.9 : 1) / 10) * 10 : Math.round((170 + km * 25) / 10) * 10;
+    const opts = here ? [{ l: '走回家', sub: `约 ${Math.round(dm)} m · ${Math.max(1, Math.round(dm / 75))} 分钟 · 免费`, m: Math.max(1, dm / 75), f: 0 }]
+      : [{ l: '坐电车回家', sub: `${tr ? `${tr.min} 分钟 · 换乘 ${Math.max(0, tr.legs.length - 1)} 次` : '约 30 分钟'} + 步行 8 分钟 · ¥${trF}${game.s.suica ? '（Suica 9 折）' : ''}`, m: (tr ? tr.min : 30) + 8, f: trF }];
+    opts.push({ l: '打车回家', sub: `约 ${km.toFixed(1)} km · ${Math.round(km * 3 + 3)} 分钟 · ¥${taxiF}`, m: km * 3 + 3, f: taxiF });
+    opts.forEach(o => o.off = game.s.money < o.f);
+    const i = await ui.choose('快速回家', `${HOME.n} · 自动计算路线与费用`, opts); if (i < 0) return;
+    const o = opts[i]; if (o.f) give({ cost: o.f }); endRental(true); player.ride(false); addMinutes(o.m);
+    await ui.fade(async () => {
+      if (inside) { inside.scene.remove(player.model); scene.add(player.model); inside.dispose(); inside = null; }
+      if (!here) await enterDistrict(HOME.d);
+      const p = homePoi(); outSt = { x: p.x + p.nx * 1.6, z: p.z + p.nz * 1.6, yaw: Math.atan2(-p.nx, -p.nz), ride: false, dist: camDist, pitch: camPitch };
+      openInterior(p);
+    }, 'HOME');
+    sfx.up(); ui.toast('<b>到家了</b>　我回来了。'); const n = arrived().length; if (n) ui.toast(`玄关有 <b>${n}</b> 个包裹`, true);
+  } finally { acting = false; game.save(); }
+}
+async function netShop() {
+  const cats = [['item', '日用 · 书籍 · 周边'], ['outfit', '服装（网店限定）'], ['deco', '家具 · 家电']];
+  const list = t => t === 'item' ? NET_ITEMS.map(([k, p]) => ({ t, k, p, zh: ITEMS[k] })) : t === 'outfit' ? Object.entries(OUTFITS).filter(([, o]) => o.shop === 'net').map(([k, o]) => ({ t, k, p: o.price, zh: o.zh, own: game.s.outfits.includes(k) })) : Object.entries(DECO).map(([k, o]) => ({ t, k, p: o.price, zh: o.zh, fx: o.fx, own: game.s.deco.includes(k) }));
+  const has = o => o.t !== 'item' && (o.own || game.s.parcels.some(q => q.t === o.t && q.k === o.k));
+  for (;;) {
+    const pend = game.s.parcels.length, c = await ui.choose('TOKYO MALL', `网购 · 包裹送到家门口，回家拆开后才能使用${pend ? ` · 配送中/待拆 ${pend} 件` : ''}`, cats.map(([, n]) => ({ l: n }))); if (c < 0) return;
+    for (;;) {
+      const L = list(cats[c][0]), i = await ui.choose(cats[c][1], '魅力越高越便宜 · 普通配送免运费', L.map(o => ({ l: o.zh, sub: has(o) ? '已拥有 / 已下单' : `¥${game.disc(o.p).toLocaleString()}${o.fx ? ' · ' + o.fx : ''}`, off: has(o) || game.s.money < game.disc(o.p) })));
+      if (i < 0) break; const o = L[i], cost = game.disc(o.p);
+      const j = await ui.choose(o.zh, `¥${cost.toLocaleString()} · 选择配送方式`, [{ l: '普通配送', sub: '免运费 · 次日上午送达' }, { l: '当日急送', sub: '+¥500 · 下一个时段送达', off: game.s.money < cost + 500 }]); if (j < 0) continue;
+      give({ cost: cost + (j ? 500 : 0) }); game.s.parcels.push({ t: o.t, k: o.k, due: j ? tick() + 1 : (game.s.day + 1) * 4 }); sfx.blip(); ui.toast(`已下单 <b>${o.zh}</b>　${j ? '下个时段' : '明天上午'}送到家`, true); game.save();
+    }
+  }
+}
+async function unbox() {
+  const box = arrived(); if (!box.length) { const n = game.s.parcels.length; await ui.say('', n ? `还有 ${n} 个包裹在配送中，晚点再看看吧。` : '玄关没有包裹。（可以用电脑或手机网购）'); return; }
+  let redo = false;
+  for (const q of box) {
+    game.s.parcels.splice(game.s.parcels.indexOf(q), 1); sfx.blip(); const nm = parcelName(q);
+    await ui.say('拆包裹', `撕开胶带、打开纸箱……是【${nm}】！`);
+    if (q.t === 'item') give({ item: q.k });
+    else if (q.t === 'outfit') { if (!game.s.outfits.includes(q.k)) game.s.outfits.push(q.k); ui.toast(`新衣服 <b>${nm}</b>　可以在衣柜换上`, true); const c = OUTFITS[q.k].charm; if (c) ui.statUps(game.addStats({ charm: c })); }
+    else { if (!game.s.deco.includes(q.k)) game.s.deco.push(q.k); redo = true; ui.toast(`摆好了 <b>${nm}</b>`, true); const st = DECO[q.k].st; if (st) ui.statUps(game.addStats(st)); }
+  }
+  game.save(); if (inside && inside.p.k === 'home') { if (redo) await ui.fade(async () => rebuildHome(), '模様替え'); else rebuildHome(); }
+}
+async function sleepHome() {
+  const d = game.s.deco, st = {}; if (d.includes('sofa')) st.kind = 1; if (d.includes('lamp')) st.charm = 1;
+  await passTime(4 - game.s.period); await ui.say('', '钻进被窝，一觉睡到了天亮。' + (Object.keys(st).length ? '房间布置得很舒服，精神格外好。' : ''));
+  if (Object.keys(st).length) ui.statUps(game.addStats(st));
+  if (inside && inside.p.k === 'home') rebuildHome();
+}
 async function talkConfidant(c) {
   const r = game.rank(c.id), who = `${c.name}（${c.title}）`;
   if (r >= c.ranks.length) { await ui.say(who, '哟，又见面了。今天也在东京闲逛吗？'); return; }
@@ -359,7 +435,7 @@ async function talkConfidant(c) {
 }
 function openPause(tab) {
   if (ui.busy) return; document.exitPointerLock?.();
-  ui.openPause({ game, world, player, npcs, toggleMusic: () => { game.s.music = !game.s.music; sfx.setMusic(game.s.music); game.save(); }, skipTime: async () => { await passTime(1); game.save(); } }, tab);
+  ui.openPause({ game, world, player, npcs, toggleMusic: () => { game.s.music = !game.s.music; sfx.setMusic(game.s.music); game.save(); }, skipTime: async () => { await passTime(1); game.save(); }, goHome, netShop: () => { if (acting || ui.busy) return; acting = true; netShop().finally(() => { acting = false; game.save(); }); } }, tab);
 }
 
 // ---------- 主循环 ----------
@@ -425,7 +501,7 @@ function frame(now) {
 }
 function marks() {
   const m = [];
-  for (const p of world.poisNear(player.pos.x, player.pos.z, 70)) { if (p.kind.act === 'station') m.push({ x: p.x, z: p.z, t: 'st' }); else if (p.lm) m.push({ x: p.x, z: p.z, t: 'lm', on: game.found.has(p.id) }); }
+  for (const p of world.poisNear(player.pos.x, player.pos.z, 70)) { if (p.k === 'home') m.push({ x: p.x, z: p.z, t: 'home' }); else if (p.kind.act === 'station') m.push({ x: p.x, z: p.z, t: 'st' }); else if (p.lm) m.push({ x: p.x, z: p.z, t: 'lm', on: game.found.has(p.id) }); }
   for (const n of npcs) m.push({ x: n.x, z: n.z, t: 'npc', hot: n.mark.visible });
   return m;
 }
@@ -454,5 +530,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { traffic, enterShop, exitShop, get inside() { return inside; }, game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
+window.__game = { traffic, goHome, netShop, unbox, sleepHome, enterShop, exitShop, get inside() { return inside; }, game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });
