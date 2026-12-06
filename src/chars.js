@@ -184,6 +184,16 @@ export function animateHuman(g, speed, dt, t, st) {
     for (const L of [u.legL, u.legR]) if (L.a) L.a.rotation.x = 0.25;
     u.w = 0; u.run = 0; u.air = 0; return;
   }
+  if (st && st.sit) {
+    const br = Math.sin(t * 1.7);
+    u.body.position.set(0, st.sit - DIM.hip + 0.05, -0.05); u.body.rotation.set(0, 0, 0); u.hips.rotation.set(0, 0, 0); u.torso.rotation.set(-0.06 + br * 0.012, 0, 0); u.torso.scale.setScalar(1);
+    u.head.rotation.set(0.15 + Math.sin(t * 0.3) * 0.06, Math.sin(t * 0.37) * 0.35 * Math.max(0, Math.sin(t * 0.13)), 0);
+    for (const L of [u.legL, u.legR]) { L.h.rotation.set(-1.45, 0, 0); L.k.rotation.x = 1.45; if (L.a) L.a.rotation.x = 0; }
+    u.legL.h.rotation.z = -0.07; u.legR.h.rotation.z = 0.07;
+    for (const A of [u.armL, u.armR]) { A.s.rotation.set(-0.5, 0, 0); A.e.rotation.x = -0.95; }
+    u.armL.s.rotation.z = -0.12; u.armR.s.rotation.z = 0.12;
+    u.w = 0; u.run = 0; u.air = 0; return;
+  }
   u.body.position.z = 0;
   u.w = damp(u.w, Math.min(1, speed / 2.6), 9, dt); u.run = damp(u.run, Math.max(0, Math.min(1, (speed - 3.6) / 3)), 7, dt);
   u.air = damp(u.air, y > 0.02 ? 1 : 0, y > 0.02 ? 18 : 12, dt);

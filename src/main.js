@@ -4,6 +4,7 @@ import { Player, Crowd, Traffic, makeHuman, animateHuman } from './chars.js';
 import { Game, DISTRICTS, CONFIDANTS, ACTS, PERIODS, STATS, ITEMS, OUTFITS, GACHA, PLUSH, LIKES } from './game.js';
 import { TransitUI, stationFor } from './transit.js';
 import { UI } from './ui.js';
+import { Interior, hasInterior } from './interior.js';
 import { Sfx } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -85,9 +86,9 @@ function updateEnv(dt) {
 
 const sfx = new Sfx(), ui = new UI(sfx), game = new Game();
 const player = new Player(); scene.add(player.model);
-function applyOutfit() { const o = OUTFITS[game.s.outfit] || OUTFITS.school; scene.remove(player.setLook(o.look)); scene.add(player.model); }
+function applyOutfit() { const o = OUTFITS[game.s.outfit] || OUTFITS.school, sc = inside ? inside.scene : scene; sc.remove(player.setLook(o.look)); sc.add(player.model); }
 const crowd = new Crowd(scene, isTouch ? 80 : 150), traffic = new Traffic(scene, isTouch ? 18 : 34);
-let world = null, started = false, npcs = [], camYaw = Math.PI, camPitch = 0.15, camDist = 3.6, time = 0, fovK = 0;
+let inside = null, outSt = null, world = null, started = false, npcs = [], camYaw = Math.PI, camPitch = 0.15, camDist = 3.6, time = 0, fovK = 0;
 
 // ---------- 输入 ----------
 const keys = new Set(), input = { mx: 0, mz: 0, run: false, jump: false };
@@ -169,10 +170,10 @@ function marker() {
 // ---------- 互动 ----------
 let target = null, acting = false;
 function findTarget() {
-  const p = player.pos;
+  const p = player.pos; if (inside) return inside.near(p);
   for (const n of npcs) if (Math.hypot(n.x - p.x, n.z - p.z) < 2.6) return { type: 'conf', n, text: `与 ${n.c.name} 交谈`, sub: n.c.title };
   const near = world.poisNear(p.x, p.z, 3.6).sort((a, b) => a._d - b._d)[0];
-  if (near) return { type: 'poi', p: near, text: near.n, sub: near.kind.zh + (near.lm && !game.found.has(near.id) ? ' · 地标' : '') };
+  if (near) return { type: 'poi', p: near, text: near.n, sub: near.kind.zh + (hasInterior(near.kind.act) && near.kind.act !== 'station' ? ' · 进入店内' : '') + (near.lm && !game.found.has(near.id) ? ' · 地标' : '') };
   const c = crowd.nearest(p, 1.9); if (c) return { type: 'npc', c, text: '搭话', sub: '路人' };
   return null;
 }
@@ -181,6 +182,8 @@ async function interact() {
   try {
     if (t.type === 'conf') await talkConfidant(t.n.c);
     else if (t.type === 'poi') await visit(t.p);
+    else if (t.type === 'spot') { if (t.s.exit) await exitShop(); else await visit(inside.p, t.s.idx, t.s.name); }
+    else if (t.type === 'inpc') await ui.say(t.n.name, inside.line(t.n));
     else { t.c.pause = 4; const l = DISTRICTS[world.id].chat; await ui.say('路人', l[Math.floor(Math.random() * l.length)]); }
   } finally { acting = false; game.save(); }
 }
@@ -197,16 +200,20 @@ function give(o) {
   if (o.item) { game.s.items[o.item] = (game.s.items[o.item] || 0) + 1; ui.toast(`获得 <b>${ITEMS[o.item]}</b>`); }
   if (o.flag) game.s.flags[o.flag] = 1;
 }
-async function visit(p) {
+async function visit(p, idx, title) {
   const kind = p.kind, act = ACTS[kind.act] || ACTS.look;
+  if (!idx) {
   if (kind.act === 'station') return station(p);
   if (act.night && game.s.period < 2) { await ui.say('', `「${p.n}」还没开始营业。（傍晚以后再来吧）`); return; }
   if (act.need && game.lv(act.need[0]) < act.need[1]) { sfx.deny(); await ui.say('', act.deny); return; }
+  if (!inside && hasInterior(kind.act)) return enterShop(p);
+  }
+  const list = idx ? idx.map(k => act.opts[k]) : act.opts;
   for (;;) {
     const lock = o => (o.need && game.lv(o.need[0]) < o.need[1]) || (o.night && game.s.period < 2);
-    const opts = act.opts.map(o => { const c = o.cost ? game.disc(o.cost) : 0; return { l: (o.need ? '★ ' : '') + o.l, off: c > game.s.money || lock(o), sub: lock(o) ? (o.need && game.lv(o.need[0]) < o.need[1] ? `需要 ${STATS[o.need[0]]} Lv${o.need[1]}` : '傍晚以后') : [c ? `¥${c}${c < o.cost ? `（原价${o.cost}）` : ''}` : '', o.earn ? `+¥${game.wage(o.earn)}` : '', o.money ? `+¥${o.money}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }; });
-    const i = await ui.choose(p.n, kind.zh + (p.e ? ' · ' + p.e : '') + (act.intro ? ' — ' + act.intro : ''), opts);
-    if (i < 0) return; const o = act.opts[i];
+    const opts = list.map(o => { const c = o.cost ? game.disc(o.cost) : 0; return { l: (o.need ? '★ ' : '') + o.l, off: c > game.s.money || lock(o), sub: lock(o) ? (o.need && game.lv(o.need[0]) < o.need[1] ? `需要 ${STATS[o.need[0]]} Lv${o.need[1]}` : '傍晚以后') : [c ? `¥${c}${c < o.cost ? `（原价${o.cost}）` : ''}` : '', o.earn ? `+¥${game.wage(o.earn)}` : '', o.money ? `+¥${o.money}` : '', o.time ? '消耗时间' : '', o.st ? Object.keys(o.st).filter(k => o.st[k]).map(k => STATS[k] + '↑').join(' ') : '', o.rnd ? '随机属性↑' : ''].filter(Boolean).join(' · ') }; });
+    const i = await ui.choose(title || p.n, (title ? p.n + ' · ' : '') + kind.zh + (p.e ? ' · ' + p.e : '') + (act.intro ? ' — ' + act.intro : ''), opts);
+    if (i < 0) return; const o = list[i];
     if (o.sp) { give({ cost: o.cost }); const r = await special(o.sp, p); game.save(); if (r === 'leave') return; continue; }
     give({ ...o, cost: o.cost && game.disc(o.cost), earn: o.earn && game.wage(o.earn) }); let st = o.st ? { ...o.st } : {};
     if (st.know && o.time) st.know += Math.floor((game.lv('know') - 1) / 2);
@@ -223,18 +230,34 @@ async function visit(p) {
     if (o.time) return;
   }
 }
+async function enterShop(p) {
+  const act = ACTS[p.kind.act];
+  await ui.fade(async () => {
+    outSt = { x: player.pos.x, z: player.pos.z, yaw: player.yaw, ride: player.riding, dist: camDist, pitch: camPitch };
+    if (player.riding) player.ride(false);
+    inside = new Interior(p, p.kind.act, act.opts); scene.remove(player.model); inside.scene.add(player.model);
+    player.pos.set(inside.spawn.x, 0, inside.spawn.z); player.yaw = Math.PI; camDist = Math.min(camDist, 3.2); camPitch = 0.22; snapCamera(); ui.clearBubbles();
+  }, p.n);
+  sfx.up(); ui.toast(`<b>${p.n}</b>　${act.intro || '欢迎光临'}`);
+}
+async function exitShop() {
+  await ui.fade(async () => {
+    inside.scene.remove(player.model); scene.add(player.model); inside.dispose(); inside = null;
+    player.pos.set(outSt.x, 0, outSt.z); player.yaw = outSt.yaw + Math.PI; if (outSt.ride) player.ride(true); camDist = outSt.dist; camPitch = outSt.pitch; snapCamera();
+  });
+}
 // ---------- 交通 ----------
 const transit = new TransitUI(ui, sfx); $('ride').addEventListener('click', () => ui.advance());
 function addMinutes(m) { const r = RANGE[game.s.period]; clock = Math.min(clock + m / 60, r[1] - 0.05); }
 const kmTo = id => { const [a, b] = DISTRICTS[world.id].ll, [c, d] = DISTRICTS[id].ll; return Math.hypot((a - c) * 111, (b - d) * 90.4); };
 function endRental(silent) { if (game.s.rent) { game.s.rent = false; if (!game.s.bike) { player.ride(false); if (!silent) ui.toast('共享单车已归还'); } } }
 function toggleBike() {
-  if (ui.busy || !started) return;
+  if (ui.busy || !started) return; if (inside) { sfx.deny(); ui.toast('店里不能骑车'); return; }
   if (!game.s.bike && !game.s.rent) { sfx.deny(); ui.toast('没有自行车（自行车店购买 / 共享单车点租借）'); return; }
   player.ride(!player.riding); sfx.click(); ui.toast(player.riding ? '骑上了自行车　<b>Shift</b> 加速' : '下车推行');
 }
 function hailTaxi() {
-  if (ui.busy || !started || acting) return;
+  if (ui.busy || !started || acting) return; if (inside) { sfx.deny(); ui.toast('先出店门再打车吧'); return; }
   if (!world.onRoad(player.pos.x, player.pos.z, 3)) { sfx.deny(); ui.toast('走到马路边才能拦出租车'); return; }
   acting = true; taxi().finally(() => { acting = false; game.save(); });
 }
@@ -347,8 +370,8 @@ function cameraGoal(out) {
   // 越肩视角：视点略偏右，拉远时回到正中
   const sh = 0.42 * Math.max(0, Math.min(1, (6 - camDist) / 3)), rx = Math.cos(camYaw) * sh, rz = -Math.sin(camYaw) * sh;
   const tx = player.pos.x + rx, ty = player.pos.y + 1.5, tz = player.pos.z + rz; let d = camDist + fovK * 0.5;
-  for (let s = 0.4; s <= d; s += 0.25) { const b = world.buildingAt(tx + dx * s, tz + dz * s); if (b && ty + dy * s < b.h) { d = Math.max(0.5, s - 0.4); break; } }
-  out.set(tx + dx * d, Math.max(0.25, ty + dy * d), tz + dz * d); look3.set(tx, ty - 0.05, tz);
+  for (let s = 0.4; s <= d; s += 0.25) { const b = (inside || world).buildingAt(tx + dx * s, tz + dz * s); if (b && ty + dy * s < b.h) { d = Math.max(0.5, s - 0.4); break; } }
+  out.set(tx + dx * d, inside ? Math.min(inside.ceil - 0.3, Math.max(0.25, ty + dy * d) + Math.max(0, camDist - d) * 0.75) : Math.max(0.25, ty + dy * d), tz + dz * d); look3.set(tx, ty - 0.05, tz);
 }
 function snapCamera() { camYaw = player.yaw + Math.PI; cameraGoal(camPos); camera.position.copy(camPos); look4.copy(look3); }
 function project(v) { tmp.copy(v).project(camera); if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) return null; return { x: (tmp.x + 1) / 2 * innerWidth, y: (1 - tmp.y) / 2 * innerHeight }; }
@@ -364,15 +387,15 @@ function frame(now) {
   if (fpsT > 2.5 && !GFX) { const fps = fpsN / fpsT; fpsT = fpsN = 0; if (fps < 27 && document.hasFocus()) { if (pixelRatio > 0.7) { pixelRatio = Math.max(0.7, pixelRatio * 0.82); renderer.setPixelRatio(pixelRatio); resize(); } else if (renderer.shadowMap.enabled && fps < 20) { renderer.shadowMap.enabled = false; sun.castShadow = false; } } }
   const busy = ui.busy || !started;
   if (!busy) {
-    readInput(); const before = player.walked; player.update(dt, input, camYaw, world);
+    readInput(); const before = player.walked; player.update(dt, input, camYaw, inside || world);
     const moved = player.walked - before; game.s.steps += moved; stepAcc += moved; if (stepAcc > (player.speed > 4.5 ? 1.9 : 1.25) && player.pos.y === 0) { stepAcc = 0; sfx.step(); }
   } else { player.speed = 0; player.pos.y = 0; player.model.position.copy(player.pos); player.model.rotation.y = player.yaw; Object.assign(player.st, { y: 0, vy: 0, turn: 0, landed: 0 }); }
-  animateHuman(player.model, player.speed, dt, time, player.st); updateEnv(dt);
+  animateHuman(player.model, player.speed, dt, time, player.st); updateEnv(dt); if (inside) renderer.toneMappingExposure = 1.0;
   fovK += ((player.speed > 4.5 ? 1 : 0) - fovK) * Math.min(1, dt * 3); if (Math.abs(camera.fov - (55 + fovK * 7)) > 0.01) { camera.fov = 55 + fovK * 7; camera.updateProjectionMatrix(); }
   if (!started) camYaw += dt * 0.08;
   cameraGoal(camPos); camera.position.lerp(camPos, 1 - Math.exp(-dt * 16)); look4.lerp(look3, 1 - Math.exp(-dt * 22)); camera.lookAt(look4);
   sun.target.position.set(Math.round(player.pos.x), 0, Math.round(player.pos.z)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 180); sky.position.copy(camera.position);
-  world.update(dt, player.pos, game.found); crowd.update(dt, player.pos, false); traffic.update(dt, player.pos, false);
+  if (inside) inside.update(dt, time, player.pos, nightK, camera.position); else { world.update(dt, player.pos, game.found); crowd.update(dt, player.pos, false); traffic.update(dt, player.pos, false); }
   for (const n of npcs) {
     animateHuman(n.model, 0, dt, time + n.x); const d = Math.hypot(player.pos.x - n.x, player.pos.z - n.z);
     if (d < 9) { const want = Math.atan2(player.pos.x - n.x, player.pos.z - n.z); let a = want - n.model.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); n.model.rotation.y += a * Math.min(1, dt * 4); }
@@ -382,22 +405,22 @@ function frame(now) {
     target = busy ? null : findTarget();
     ui.prompt(isTouch ? '互动' : 'E', target && target.text, target && target.sub);
     if ((streetT -= dt) <= 0) { streetT = 0.3; lastStreet = world.streetAt(player.pos.x, player.pos.z) || lastStreet; }
-    ui.hud(game, lastStreet || '', clockText()); player.pos.yaw = player.yaw; ui.minimap(world, player.pos, camYaw, marks());
-    if ((lmT -= dt) <= 0 && !busy) {
+    ui.hud(game, inside ? inside.p.n : lastStreet || '', clockText()); player.pos.yaw = player.yaw; if (inside) inside.mini($('mini'), player.pos, player.yaw); else ui.minimap(world, player.pos, camYaw, marks());
+    if ((lmT -= dt) <= 0 && !busy && !inside) {
       lmT = 0.3;
       for (const p of world.poisNear(player.pos.x, player.pos.z, 15)) if (p.lm && !game.found.has(p.id)) {
         const lmb = 300 + (game.lv('know') - 1) * 100; game.found.add(p.id); game.s.money += lmb; sfx.fanfare(); ui.toast(`地标打卡：<b>${p.n}</b>　¥+${lmb}`, true); world.refreshSign(p);
         if (game.found.size % 4 === 0) ui.statUps(game.addStats({ know: 1 })); game.save();
       }
     }
-    if ((chatT -= dt) <= 0 && !busy) {
+    if ((chatT -= dt) <= 0 && !busy && !inside) {
       chatT = 3.5 + Math.random() * 4; const near = crowd.list.filter(n => n.alive && n.px !== undefined && Math.hypot(n.px - player.pos.x, n.pz - player.pos.z) < 13);
       if (near.length) { const n = near[Math.floor(Math.random() * near.length)], l = DISTRICTS[world.id].chat; ui.updateBubbles; ui.bubble(l[Math.floor(Math.random() * l.length)], () => n.alive ? tmp.set(n.px, 2.0, n.pz).clone() : null); }
     }
     ui.updateBubbles(dt, v => v && project(v));
-    if ((saveT += dt) > 10) { saveT = 0; game.s.pos = [player.pos.x, player.pos.z]; game.save(); }
+    if ((saveT += dt) > 10) { saveT = 0; game.s.pos = inside ? [outSt.x, outSt.z] : [player.pos.x, player.pos.z]; game.save(); }
   }
-  renderer.render(scene, camera);
+  renderer.render(inside ? inside.scene : scene, camera);
 }
 function marks() {
   const m = [];
@@ -430,5 +453,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
+window.__game = { enterShop, exitShop, get inside() { return inside; }, game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });
