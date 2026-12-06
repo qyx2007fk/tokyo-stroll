@@ -810,7 +810,10 @@ export class District {
       g.strokeStyle = f ? '#55555c' : '#c9c9cf'; g.lineWidth = Math.max(1.2, roadWidth(r) * sc * (f ? 0.6 : 0.9)); path(r.p); g.stroke();
     }
     g.fillStyle = '#5a0f16'; g.strokeStyle = '#a3212c'; g.lineWidth = 0.7; for (const b of d.b) { if (b.fill) continue; path(b.p, 1); g.fill(); g.stroke(); }
-    g.strokeStyle = '#ffd84a'; g.lineWidth = 2; g.setLineDash([6, 4]); for (const r of d.rail || []) { path(r.p); g.stroke(); } g.setLineDash([]);
+    const rl = (d.rail || []).filter(r => !r.sub);
+    g.strokeStyle = '#0b0b0d'; g.lineWidth = 5.5; for (const r of rl) { path(r.p); g.stroke(); }
+    g.strokeStyle = '#f2f2f2'; g.lineWidth = 3; for (const r of rl) { path(r.p); g.stroke(); }
+    g.strokeStyle = '#0b0b0d'; g.lineWidth = 3; g.lineCap = 'butt'; g.setLineDash([7, 7]); for (const r of rl) { path(r.p); g.stroke(); } g.setLineDash([]); g.lineCap = 'round';
     this.mapCanvas = c; this.mapScale = sc;
   }
   dispose() {

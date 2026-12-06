@@ -1,6 +1,28 @@
 import { STATS, PERIODS, ITEMS, DISTRICTS, CONFIDANTS, OUTFITS, GACHA, TITLES, PERKS, STAT_DESC } from './game.js';
 const $ = id => document.getElementById(id);
+// 地图图标（小地图 / 大地图共用），始终保持正立
+export function mapIcon(g, m, x, y, k = 1) {
+  g.save(); g.translate(x, y); g.scale(k, k); g.lineJoin = 'round'; g.lineWidth = 2; g.strokeStyle = '#000';
+  const rr = (w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(-w / 2, -h / 2, w, h, r) : g.rect(-w / 2, -h / 2, w, h); };
+  if (m.t === 'st') {
+    rr(15, 15, 4); g.fillStyle = '#1d8fe0'; g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.fillRect(-4.5, -5, 9, 7.5); g.fillStyle = '#1d8fe0'; g.fillRect(-3.2, -3.6, 6.4, 2.6); g.fillStyle = '#fff'; g.fillRect(-4, 3.4, 2, 1.8); g.fillRect(2, 3.4, 2, 1.8);
+  } else if (m.t === 'lm') {
+    g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 3.4 : 8; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
+    g.fillStyle = m.on ? '#ffd84a' : '#5c5030'; g.fill(); g.stroke(); if (!m.on) { g.fillStyle = '#ffd84a'; g.font = '900 8px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 0, 0.5); }
+  } else if (m.t === 'npc') {
+    g.beginPath(); g.moveTo(0, -9); g.lineTo(8, 0); g.lineTo(0, 9); g.lineTo(-8, 0); g.closePath(); g.fillStyle = m.hot ? '#ff3fae' : '#a2457d'; g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.font = '900 10px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.hot ? '!' : '♥', 0, 0.5);
+  } else { g.beginPath(); g.arc(0, 0, m.r || 3, 0, 7); g.fillStyle = m.c || '#fff'; g.fill(); g.stroke(); }
+  g.restore();
+}
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+// 菜单行：编号 · 标题（★ 属性解锁标记）· 副信息（金额高亮）
+export function menuRow(o, k, raw) {
+  const e = raw ? (x => String(x)) : esc, star = /^★\s*/.test(o.l), l = e(String(o.l).replace(/^★\s*/, ''));
+  const sub = o.sub ? e(o.sub).replace(/([¥￥][+\-]?[\d,]+)/g, '<b>$1</b>') : '';
+  return `<i class="mi-n">${o.i === -1 ? '✕' : k < 9 ? k + 1 : '·'}</i><span class="mi-l">${star ? '<em class="mi-star">★</em>' : ''}${l}${o.tag || ''}</span>` + (sub ? `<small class="mi-s">${sub}</small>` : '') + (o.off ? '<u class="mi-off">不可</u>' : '');
+}
 
 export class UI {
   constructor(sfx) {
@@ -35,13 +57,16 @@ export class UI {
   choose(title, sub, opts, cancel = '离开') {
     return new Promise(res => {
       this.modal++; this.show('menu', true);
-      $('menu-title').innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+      $('menu-title').innerHTML = `<b>${esc(title)}</b>` + (sub ? `<small>${esc(sub)}</small>` : '');
+      if (!$('menu-hint')) { const h = document.createElement('div'); h.id = 'menu-hint'; $('menu').appendChild(h); }
+      $('menu-hint').innerHTML = '<kbd>↑↓</kbd>选择　<kbd>E</kbd>决定' + (cancel ? '　<kbd>Esc</kbd>' + esc(cancel) : '');
       const list = $('menu-list'); list.innerHTML = ''; let sel = 0;
       const all = opts.map((o, i) => ({ ...o, i })); if (cancel) all.push({ l: cancel, i: -1 });
       const done = i => { this._menu = null; this.show('menu', false); this.modal--; this.sfx.click(); res(i); };
       const els = all.map((o, k) => {
         const d = document.createElement('div'); d.className = 'mi' + (o.off ? ' off' : ''); d.style.setProperty('--i', k);
-        d.innerHTML = `<span><i>${k + 1}</i>${esc(o.l)}</span>` + (o.sub ? `<small>${esc(o.sub)}</small>` : '');
+        if (o.i === -1) d.classList.add('back');
+        d.innerHTML = menuRow(o, k);
         d.addEventListener('click', e => { e.stopPropagation(); if (!o.off) done(o.i); else this.sfx.deny(); });
         d.addEventListener('mouseenter', () => { sel = k; paint(); });
         list.appendChild(d); return d;
@@ -118,20 +143,28 @@ export class UI {
     g.fillStyle = '#17171b'; g.fillRect(0, 0, S, S);
     g.translate(R, R); g.rotate(camYaw); g.scale(zoom, zoom);
     g.drawImage(world.mapCanvas, -(pos.x + 500) * sc, -(pos.z + 500) * sc);
-    for (const m of marks) { const x = (m.x - pos.x) * sc, z = (m.z - pos.z) * sc; if (x * x + z * z > 62 * 62) continue; g.fillStyle = m.c; g.strokeStyle = '#000'; g.lineWidth = 1; g.beginPath(); g.arc(x, z, m.r || 2.5, 0, 7); g.fill(); g.stroke(); }
     g.restore();
+    // 外圈刻度
+    g.save(); g.translate(R, R); g.rotate(camYaw); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, l = i % 6 ? 4 : 8; g.beginPath(); g.moveTo(Math.sin(a) * (R - 2), -Math.cos(a) * (R - 2)); g.lineTo(Math.sin(a) * (R - 2 - l), -Math.cos(a) * (R - 2 - l)); g.stroke(); } g.restore();
+    const cs = Math.cos(camYaw), sn = Math.sin(camYaw), kz = sc * zoom;
+    for (const m of [...marks].sort((a, b) => (a.t === 'npc') - (b.t === 'npc'))) {
+      const dx = (m.x - pos.x) * kz, dz = (m.z - pos.z) * kz; let x = dx * cs - dz * sn, y = dx * sn + dz * cs, d = Math.hypot(x, y), edge = d > R - 14;
+      if (edge && m.t !== 'npc') continue;
+      if (edge) { x *= (R - 14) / d; y *= (R - 14) / d; }
+      mapIcon(g, m, R + x, R + y, edge ? 0.7 : 0.85);
+    }
     g.save(); g.translate(R, R); g.rotate(camYaw - pos.yaw + Math.PI); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
-    g.save(); g.translate(R, R); g.rotate(camYaw); g.fillStyle = '#e60012'; g.font = '900 14px sans-serif'; g.textAlign = 'center'; g.fillText('N', 0, -R + 16); g.restore();
+    { const ny = -R + 19, nx = R - ny * Math.sin(camYaw), nz = R + ny * Math.cos(camYaw); g.save(); g.fillStyle = '#e60012'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.arc(nx, nz, 9, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '900 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('N', nx, nz + 0.5); g.restore(); }
   }
 
   // ----- 暂停菜单 -----
   openPause(ctx, tab = 0) { this.ctx = ctx; this.pauseOpen = true; this.show('pause', true); this.sfx.swish?.(); this.tab(tab); }
   closePause() { if (!this.pauseOpen) return; this.pauseOpen = false; this.show('pause', false, 300); this.sfx.click(); }
   tab(t) {
-    const names = ['状态', '协助人', '东京手帐', '地图', '收藏', '系统'], tabs = $('pz-tabs'), body = $('pz-body'), { game, world, player } = this.ctx;
+    const names = ['状态', '协助人', '东京手帐', '地图', '收藏', '系统'], en = ['STATUS', 'CONFIDANT', 'JOURNAL', 'MAP', 'COLLECTION', 'SYSTEM'], tabs = $('pz-tabs'), body = $('pz-body'), { game, world, player } = this.ctx;
     const cut = this._tab !== undefined && this._tab !== t && tabs.children.length; this._tab = t; if (cut) { const sl = $('pz-slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
     body.classList.remove('cut'); void body.offsetWidth; body.classList.add('cut');
-    tabs.innerHTML = ''; names.forEach((n, i) => { const d = document.createElement('div'); d.textContent = n; d.style.setProperty('--i', i); if (cut) d.style.animation = 'none'; if (i === t) d.className = 'on'; d.onclick = () => { this.sfx.blip(); this.tab(i); }; tabs.appendChild(d); });
+    tabs.innerHTML = ''; names.forEach((n, i) => { const d = document.createElement('div'); d.innerHTML = `<b>${n}</b><small>${en[i]}</small>`; d.style.setProperty('--i', i); if (cut) d.style.animation = 'none'; if (i === t) d.className = 'on'; d.onclick = () => { this.sfx.blip(); this.tab(i); }; tabs.appendChild(d); });
     const d = game.date(); let h = '';
     if (t === 0) {
       h = `<h2>${d.m}月${d.d}日 周${d.wd} · ${PERIODS[game.s.period]}　¥${game.s.money.toLocaleString()}</h2>`;
@@ -149,7 +182,7 @@ export class UI {
       h += `<div class="card"><b>${DISTRICTS[world.id].zh}</b> <small>${game.lmCount(world.id)} / ${world.landmarks.length}</small><br>` + world.landmarks.map(l => `<span class="lm ${game.found.has(l.id) ? 'ok' : ''}">${game.found.has(l.id) ? '★ ' + esc(l.n) : '？？？'}</span>`).join('') + '</div>';
       for (const k in DISTRICTS) if (k !== world.id) h += `<div class="card"><b>${DISTRICTS[k].zh}</b> <small>已打卡 ${game.lmCount(k)} 处</small> — ${DISTRICTS[k].desc}</div>`;
     } else if (t === 3) {
-      h = `<h2>${DISTRICTS[world.id].ja} MAP</h2><canvas id="bigmap" width="1024" height="1024"></canvas><div>白=你　<span style="color:#ffd84a">黄=地标</span>　<span style="color:#4fc3ff">蓝=车站</span>　<span style="color:#ff6bd5">粉=协助人</span></div>`;
+      h = `<h2>${DISTRICTS[world.id].ja} MAP</h2><div class="mapwrap"><canvas id="bigmap" width="1024" height="1024"></canvas><div class="maplegend"><canvas id="mlg" width="200" height="170"></canvas></div></div>`;
     } else if (t === 4) {
       const gc = game.s.gacha || {}, got = GACHA.filter(([n]) => gc[n]).length;
       h = `<h2>收藏 COLLECTION　¥${game.s.money.toLocaleString()}</h2>`;
@@ -165,11 +198,13 @@ export class UI {
     body.innerHTML = h;
     if (t === 0) this.radar($('radar'), game);
     if (t === 3) {
-      const g = $('bigmap').getContext('2d'), sc = world.mapScale, P = (x, z, c, r) => { g.fillStyle = c; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.arc((x + 500) * sc, (z + 500) * sc, r, 0, 7); g.fill(); g.stroke(); };
+      const g = $('bigmap').getContext('2d'), sc = world.mapScale, X = v => (v + 500) * sc;
       g.drawImage(world.mapCanvas, 0, 0);
-      for (const p of world.pois) { if (p.kind.act === 'station') P(p.x, p.z, '#4fc3ff', 5); else if (p.lm) P(p.x, p.z, game.found.has(p.id) ? '#ffd84a' : '#806a20', 6); }
-      for (const c of this.ctx.npcs) P(c.x, c.z, '#ff6bd5', 9);
-      P(player.pos.x, player.pos.z, '#fff', 10);
+      for (const p of world.pois) { if (p.kind.act === 'station') mapIcon(g, { t: 'st' }, X(p.x), X(p.z), 1.3); else if (p.lm) mapIcon(g, { t: 'lm', on: game.found.has(p.id) }, X(p.x), X(p.z), 1.4); }
+      for (const c of this.ctx.npcs) mapIcon(g, { t: 'npc', hot: c.mark && c.mark.visible }, X(c.x), X(c.z), 1.6);
+      g.save(); g.translate(X(player.pos.x), X(player.pos.z)); g.rotate(Math.PI - player.yaw); g.fillStyle = '#fff'; g.strokeStyle = '#e60012'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -18); g.lineTo(12, 13); g.lineTo(0, 6); g.lineTo(-12, 13); g.closePath(); g.stroke(); g.fill(); g.restore();
+      const lg = $('mlg').getContext('2d'); lg.font = '900 17px ' + getComputedStyle(document.body).fontFamily; lg.textBaseline = 'middle';
+      [[{ t: 'st' }, '车站'], [{ t: 'lm', on: true }, '地标（已打卡）'], [{ t: 'lm' }, '地标（未发现）'], [{ t: 'npc', hot: true }, '协助人（可推进）'], [{ t: 'npc' }, '协助人']].forEach(([m, n], i) => { mapIcon(lg, m, 16, 18 + i * 33, 1.3); lg.fillStyle = '#fff'; lg.fillText(n, 36, 19 + i * 33); });
       g.fillStyle = '#fff'; g.font = '900 15px sans-serif'; g.strokeStyle = '#000'; g.lineWidth = 3;
       for (const p of world.landmarks) if (game.found.has(p.id)) { g.strokeText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); g.fillText(p.n, (p.x + 500) * sc + 9, (p.z + 500) * sc + 5); }
     }

@@ -401,8 +401,8 @@ function frame(now) {
 }
 function marks() {
   const m = [];
-  for (const p of world.poisNear(player.pos.x, player.pos.z, 70)) { if (p.kind.act === 'station') m.push({ x: p.x, z: p.z, c: '#4fc3ff' }); else if (p.lm) m.push({ x: p.x, z: p.z, c: game.found.has(p.id) ? '#ffd84a' : '#806a20', r: 3 }); }
-  for (const n of npcs) m.push({ x: n.x, z: n.z, c: '#ff6bd5', r: 4 });
+  for (const p of world.poisNear(player.pos.x, player.pos.z, 70)) { if (p.kind.act === 'station') m.push({ x: p.x, z: p.z, t: 'st' }); else if (p.lm) m.push({ x: p.x, z: p.z, t: 'lm', on: game.found.has(p.id) }); }
+  for (const n of npcs) m.push({ x: n.x, z: n.z, t: 'npc', hot: n.mark.visible });
   return m;
 }
 
