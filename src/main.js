@@ -388,6 +388,7 @@ function frame(now) {
   const busy = ui.busy || !started;
   if (!busy) {
     readInput(); const before = player.walked; player.update(dt, input, camYaw, inside || world);
+    if (!inside && player.pos.y < 1.6 && traffic.collide(player.pos, player.riding ? 0.6 : 0.42)) { world.collide(player.pos, 0.42); player.model.position.x = player.pos.x; player.model.position.z = player.pos.z; }
     const moved = player.walked - before; game.s.steps += moved; stepAcc += moved; if (stepAcc > (player.speed > 4.5 ? 1.9 : 1.25) && player.pos.y === 0) { stepAcc = 0; sfx.step(); }
   } else { player.speed = 0; player.pos.y = 0; player.model.position.copy(player.pos); player.model.rotation.y = player.yaw; Object.assign(player.st, { y: 0, vy: 0, turn: 0, landed: 0 }); }
   animateHuman(player.model, player.speed, dt, time, player.st); updateEnv(dt); if (inside) renderer.toneMappingExposure = 1.0;
@@ -453,5 +454,5 @@ async function boot() {
   $('t-new').onclick = () => go(true); $('t-cont').onclick = () => go(false);
   requestAnimationFrame(frame);
 }
-window.__game = { enterShop, exitShop, get inside() { return inside; }, game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
+window.__game = { traffic, enterShop, exitShop, get inside() { return inside; }, game, player, scene, camera, get world() { return world; }, enterDistrict, special, visit, station, taxi, ui, interact, passTime, renderer, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; }, setPeriod(p) { game.s.period = p; applyEnv(true); } };
 boot().catch(e => { console.error(e); $('t-load').textContent = '加载失败：' + e.message + '（请通过 http 服务器打开，而非直接双击文件）'; });

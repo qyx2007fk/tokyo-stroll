@@ -268,6 +268,7 @@ export class District {
     }
     for (let gx = Math.floor(x0 / 32); gx <= Math.floor(x1 / 32); gx++) for (let gz = Math.floor(z0 / 32); gz <= Math.floor(z1 / 32); gz++) { const k = gx + ',' + gz; let l = this.bg.get(k); if (!l) this.bg.set(k, l = []); l.push(idx); }
   }
+  addBox(x, z, w, d, rot = 0, h = 3) { const c = Math.cos(rot), s = Math.sin(rot); this.addSolid([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, b]) => [x + a * c - b * s, z + a * s + b * c]), h); }
   // 数据范围外的远景街区（无碰撞），避免地平线空荡
   addFiller() {
     let X = 0, Z = 0; for (const b of this.d.b) for (const q of b.p) { X = Math.max(X, Math.abs(q[0])); Z = Math.max(Z, Math.abs(q[1])); }
@@ -434,7 +435,7 @@ export class District {
       for (const e of [L, R]) deck3(st, e.map((q, k) => [q[0], q[1], run[k][2] + (f ? 1.15 : 1.0), run[k][2] + 0.03]), 0.22, f ? BLUE : RAILC, f ? BLUE : RAILC);
       if (!f && bw >= 7) { ribbon3(st, run, 0.14, 0.06, WH, bw / 2 - 0.9); ribbon3(st, run, 0.14, 0.06, C('#e8b93a')); }
       if (f) for (const q of along(run, 0.34)) { const y = hAt(run, q); const sl = Math.abs(hAt(run, { x: q.x + q.tx * 0.5, z: q.z + q.tz * 0.5 }) - y) / 0.5; if (sl > 0.15) { const nx = -q.tz * bw / 2, nz = q.tx * bw / 2; st.quad([q.x - nx, y + 0.05, q.z - nz], [q.x + nx, y + 0.05, q.z + nz], [q.x + nx + q.tx * 0.08, y + 0.05, q.z + nz + q.tz * 0.08], [q.x - nx + q.tx * 0.08, y + 0.05, q.z - nz + q.tz * 0.08], [0, 1, 0], STEP); } }
-      for (const q of along(run, f ? 12 : 22)) { const y = hAt(run, q) - th; if (y < 1.6) continue; const rot = Math.atan2(q.tx, -q.tz); if (f) for (const sd of [-1, 1]) st.box(q.x - q.tz * sd * (bw / 2 - 0.3), q.z + q.tx * sd * (bw / 2 - 0.3), 0.45, 0.45, 0, y, CON2); else st.box(q.x, q.z, mw ? bw * 0.45 : 2.2, 1.6, 0, y, CON2, rot); }
+      for (const q of along(run, f ? 12 : 22)) { const y = hAt(run, q) - th; if (y < 1.6) continue; const rot = Math.atan2(q.tx, -q.tz); if (f) for (const sd of [-1, 1]) { const px = q.x - q.tz * sd * (bw / 2 - 0.3), pz = q.z + q.tx * sd * (bw / 2 - 0.3); st.box(px, pz, 0.45, 0.45, 0, y, CON2); this.addBox(px, pz, 0.6, 0.6, 0, y); } else { const sx = mw ? bw * 0.45 : 2.2; st.box(q.x, q.z, sx, 1.6, 0, y, CON2, rot); this.addBox(q.x, q.z, sx + 0.2, 1.8, rot, y); } }
       let a = -1; for (let k = 0; k <= n; k++) { const low = k < n && run[k][2] > 0.05 && run[k][2] < 2.4; if (low && a < 0) a = k; if (!low && a >= 0) { if (k - a > 1) { const sg = run.slice(a, k), [l2, r2] = sides(sg, bw); this.addSolid(l2.concat(r2.reverse()), 3); } a = -1; } }
     });
   }
@@ -553,7 +554,7 @@ export class District {
           const [L, R] = sides(run, 4.6);
           for (const e of [L, R]) deck3(st, e.map((q, i) => [q[0], q[1], run[i][2] + 0.8, run[i][2] + 0.02]), 0.2, CON, CON);
           ribbon3(st, run, 2.8, 0.05, GRV);
-          for (const q of along(run, 18)) { const y = hAt(run, q); if (y > 3.6) st.box(q.x, q.z, 1.5, 1.5, 0, y - 1, CON2, Math.atan2(q.tx, q.tz)); }
+          for (const q of along(run, 18)) { const y = hAt(run, q); if (y > 3.6) { st.box(q.x, q.z, 1.5, 1.5, 0, y - 1, CON2, Math.atan2(q.tx, q.tz)); this.addBox(q.x, q.z, 1.7, 1.7, Math.atan2(q.tx, q.tz), y - 1); } }
           // 低矮段（路堤/坡道）加碰撞
           let a = -1; for (let i = 0; i <= run.length; i++) { const low = i < run.length && run[i][2] < 3.4; if (low && a < 0) a = i; if (!low && a >= 0) { if (i - a > 1) walls.push(run.slice(a, i)); a = -1; } }
         }
@@ -628,17 +629,17 @@ export class District {
     for (const p of d.g || []) { for (let i = 0; i < p.p.length; i++) { const a = p.p[i], c = p.p[(i + 1) % p.p.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); for (let t = 1; t < l; t += 2.2) if (rand() < 0.22) { const x = a[0] + (c[0] - a[0]) * t / l, z = a[1] + (c[1] - a[1]) * t / l; if (!this.inBuilding(x, z) && !this.onRoad(x, z, 0.5)) bushes.push({ x, z, s: 0.55 + rand() * 0.35 }); } } }
     for (const l of lamps) {
       const rot = Math.atan2(l.tz, l.tx);
-      st.box(l.x, l.z, 0.34, 0.34, 0, 0.5, dark); st.box(l.x, l.z, 0.15, 0.15, 0.5, 5.3, pole);
+      st.box(l.x, l.z, 0.34, 0.34, 0, 0.5, dark); st.box(l.x, l.z, 0.15, 0.15, 0.5, 5.3, pole); this.addBox(l.x, l.z, 0.4, 0.4);
       st.box(l.x + l.tx * 0.6, l.z + l.tz * 0.6, 1.3, 0.1, 5.2, 5.3, pole, rot); st.box(l.x + l.tx * 1.15, l.z + l.tz * 1.15, 0.6, 0.3, 5.06, 5.22, dark, rot);
     }
     for (const p of poles) {
       const rot = Math.atan2(p.tz, p.tx);
-      st.box(p.x, p.z, 0.3, 0.3, 0, 9.2, C('#8a8780')); st.box(p.x, p.z, 0.14, 1.7, 8.5, 8.66, C('#6f6c66'), rot); st.box(p.x, p.z, 0.12, 1.1, 7.3, 7.44, C('#6f6c66'), rot);
+      st.box(p.x, p.z, 0.3, 0.3, 0, 9.2, C('#8a8780')); this.addBox(p.x, p.z, 0.4, 0.4); st.box(p.x, p.z, 0.14, 1.7, 8.5, 8.66, C('#6f6c66'), rot); st.box(p.x, p.z, 0.12, 1.1, 7.3, 7.44, C('#6f6c66'), rot);
       if (rand() < 0.4) st.box(p.x + p.tz * 0.35, p.z - p.tx * 0.35, 0.5, 0.5, 6.4, 7.2, C('#9aa0a6'), rot);
     }
     for (const s of d.traffic_signals || []) {
       const p = this.curbSpot(s[0], s[1]), rot = rand() * 3, c = Math.cos(rot), sn = Math.sin(rot);
-      st.box(p.x, p.z, 0.2, 0.2, 0, 5.4, pole); st.box(p.x + c * 1.1, p.z + sn * 1.1, 2.4, 0.12, 5.2, 5.32, pole, rot); st.box(p.x + c * 2, p.z + sn * 2, 1.5, 0.3, 4.75, 5.2, dark, rot);
+      st.box(p.x, p.z, 0.2, 0.2, 0, 5.4, pole); this.addBox(p.x, p.z, 0.36, 0.36, rot); st.box(p.x + c * 1.1, p.z + sn * 1.1, 2.4, 0.12, 5.2, 5.32, pole, rot); st.box(p.x + c * 2, p.z + sn * 2, 1.5, 0.3, 4.75, 5.2, dark, rot);
       [['#19c37d', -0.45], ['#f2b632', 0], ['#e53935', 0.45]].forEach(([col, o]) => st.box(p.x + c * (2 + o) - sn * 0.16, p.z + sn * (2 + o) + c * 0.16, 0.3, 0.06, 4.84, 5.12, C(col), rot));
       st.box(p.x, p.z, 0.36, 0.3, 2.4, 3.1, dark, rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.45, 2.72, C('#19c37d'), rot + 1.57); st.box(p.x + sn * 0.16, p.z - c * 0.16, 0.26, 0.04, 2.78, 3.05, C('#e53935'), rot + 1.57);
     }
@@ -674,7 +675,7 @@ export class District {
     this._tree = { tg, lg, inst };
     const sk = /asakusa|ueno/.test(this.id) ? 0.6 : 0, lc = new THREE.Color();
     trees.forEach((t, i) => {
-      const s = 0.8 + rand() * 0.6; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.set(s, s * (0.9 + rand() * 0.3), s); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix); leaf.setMatrixAt(i, dm.matrix);
+      const s = 0.8 + rand() * 0.6; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.set(s, s * (0.9 + rand() * 0.3), s); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix); leaf.setMatrixAt(i, dm.matrix); this.addBox(t.x, t.z, 0.5 * s, 0.5 * s);
       if (rand() < (t.sakura ? 1 : Math.max(sk, t.park ? 0.5 : 0.12))) lc.setHSL(0.94 + rand() * 0.03, 0.75, 0.8 + rand() * 0.08); else lc.setHSL(0.26 + rand() * 0.09, 0.45, 0.3 + rand() * 0.13);
       leaf.setColorAt(i, lc);
     });
@@ -715,7 +716,7 @@ export class District {
     }
     if (this._pk.length) {
       const { tg, lg, inst } = this._tree, dm = new THREE.Object3D(), lc = new THREE.Color(), tr = inst(tg, new THREE.MeshLambertMaterial({ color: 0x5f4330 }), this._pk.length, true), lf = inst(lg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), this._pk.length, true);
-      this._pk.forEach((t, i) => { const sc = 0.9 + rand() * 0.4; dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.setScalar(sc); dm.updateMatrix(); tr.setMatrixAt(i, dm.matrix); lf.setMatrixAt(i, dm.matrix); if (t.sakura) lc.setHSL(0.94 + rand() * 0.03, 0.75, 0.82); else lc.setHSL(0.27 + rand() * 0.06, 0.45, 0.34); lf.setColorAt(i, lc); this.addSolid([[t.x - 0.3, t.z - 0.3], [t.x + 0.3, t.z - 0.3], [t.x + 0.3, t.z + 0.3], [t.x - 0.3, t.z + 0.3]], 3); });
+      this._pk.forEach((t, i) => { const sc = 0.9 + rand() * 0.4; this.addBox(t.x, t.z, 0.5 * sc, 0.5 * sc); dm.position.set(t.x, 0, t.z); dm.rotation.set(0, rand() * 6, 0); dm.scale.setScalar(sc); dm.updateMatrix(); tr.setMatrixAt(i, dm.matrix); lf.setMatrixAt(i, dm.matrix); if (t.sakura) lc.setHSL(0.94 + rand() * 0.03, 0.75, 0.82); else lc.setHSL(0.27 + rand() * 0.06, 0.45, 0.34); lf.setColorAt(i, lc); this.addSolid([[t.x - 0.3, t.z - 0.3], [t.x + 0.3, t.z - 0.3], [t.x + 0.3, t.z + 0.3], [t.x - 0.3, t.z + 0.3]], 3); });
     }
     let n = 0;
     for (let x = -BOUND.x + 6; x < BOUND.x - 6; x += 7) for (let z = -BOUND.z + 6; z < BOUND.z - 6; z += 7) {

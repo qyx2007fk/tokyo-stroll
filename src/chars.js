@@ -403,9 +403,24 @@ export class Traffic {
       const off = Math.min(2.6, n.w / 4), x = n.x + n.tz * off, z = n.z - n.tx * off;
       if (Math.hypot(x - pp.x, z - pp.z) > 260 || n.dead > 1) { n.alive = false; for (const m of this.all) m.setMatrixAt(n.i, this.Z); continue; }
       const yaw = Math.atan2(n.tx, n.tz); let d = yaw - n.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); n.yaw += d * Math.min(1, dt * 5);
-      M.makeRotationY(n.yaw); M.scale(this.sv.set(...n.sc)); M.setPosition(x, 0, z); for (const m of this.all) m.setMatrixAt(n.i, M);
+      n.cx = x; n.cz = z; M.makeRotationY(n.yaw); M.scale(this.sv.set(...n.sc)); M.setPosition(x, 0, z); for (const m of this.all) m.setMatrixAt(n.i, M);
     }
     this.first = false;
     for (const m of this.all) m.instanceMatrix.needsUpdate = true;
+  }
+  // 车辆碰撞：按车身朝向的矩形把玩家推出
+  collide(pos, r) {
+    let hit = false;
+    for (const n of this.list) {
+      if (!n.alive || n.cx === undefined) continue; const dx = pos.x - n.cx, dz = pos.z - n.cz; if (dx * dx + dz * dz > 16) continue;
+      const fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), hw = 0.92 * n.sc[0], hl = 2.2 * n.sc[2];
+      const lx = dx * fz - dz * fx, lz = dx * fx + dz * fz, cx = Math.max(-hw, Math.min(hw, lx)), cz = Math.max(-hl, Math.min(hl, lz));
+      let ox = lx - cx, oz = lz - cz, d = Math.hypot(ox, oz);
+      if (d >= r) continue; hit = true;
+      if (d < 1e-4) { const px = hw - Math.abs(lx), pz = hl - Math.abs(lz); if (px < pz) { ox = Math.sign(lx) || 1; oz = 0; d = -px; } else { ox = 0; oz = Math.sign(lz) || 1; d = -pz; } }
+      else { ox /= d; oz /= d; }
+      const k = r - d; pos.x += (ox * fz + oz * fx) * k; pos.z += (-ox * fx + oz * fz) * k;
+    }
+    return hit;
   }
 }
